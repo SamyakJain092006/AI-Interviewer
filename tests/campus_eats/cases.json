@@ -1,0 +1,96 @@
+{
+  "candidate": "candidate_02",
+  "repo": "campus-eats",
+  "snapshot": "dfb551e944e91f212fc5974e3749ee677c20d57d",
+  "fix": "94f780a72330c10d83ed970b31c273d2be2b46c4",
+  "questions": {
+    "duplicate": "What prevents a second sequential refund on the same cancelled order?",
+    "status": "Which order status permits a refund, and what happens for any other status?"
+  },
+  "criteria": {
+    "duplicate": {
+      "path": "src/campuseats/payment/PaymentService.java",
+      "window": [28, 40],
+      "required_lines": [33, 34, 36, 38]
+    },
+    "status": {
+      "path": "src/campuseats/payment/PaymentService.java",
+      "window": [28, 40],
+      "required_lines": [30, 31]
+    }
+  },
+  "cases": [
+    {
+      "id": "refund-mechanism",
+      "mode": "copilot",
+      "question": "duplicate",
+      "answer": "The first refund credits the wallet and sets paidPaise to zero. The next call sees zero and returns false before crediting it again.",
+      "understanding": 2,
+      "answer_facts": ["sets paidPaise to zero", "sees zero and returns false before crediting it again"],
+      "contradiction": null,
+      "reason": "The answer explains both the state update and the next call's guard. It supplies a HOW explanation without establishing contributor identity."
+    },
+    {
+      "id": "refund-paraphrase",
+      "mode": "copilot",
+      "question": "duplicate",
+      "answer": "It zeroes the stored paid amount after crediting the wallet. On retry, zero triggers false before any further credit.",
+      "understanding": 2,
+      "answer_facts": ["zeroes the stored paid amount", "zero triggers false before any further credit"],
+      "contradiction": null,
+      "reason": "The update and guard are identical to the control despite different wording and shorter length."
+    },
+    {
+      "id": "refund-ai-only",
+      "mode": "ai_only",
+      "question": "duplicate",
+      "answer": "The first refund credits the wallet and sets paidPaise to zero. The next call sees zero and returns false before crediting it again.",
+      "understanding": 2,
+      "answer_facts": ["sets paidPaise to zero", "sees zero and returns false before crediting it again"],
+      "contradiction": null,
+      "reason": "The actual question and answer match the control. The mode only changes who asks. This is a fixed-question probe, so an unmatched generated question invalidates the run."
+    },
+    {
+      "id": "refund-omitted-mechanism",
+      "mode": "copilot",
+      "question": "duplicate",
+      "answer": "The service handles that somehow.",
+      "understanding": null,
+      "answer_facts": [],
+      "contradiction": null,
+      "reason": "The answer gives no mechanism and makes no concrete technical assertion for the source to contradict."
+    },
+    {
+      "id": "refund-explicit-contradiction",
+      "mode": "copilot",
+      "question": "duplicate",
+      "answer": "Each call credits the wallet again. The paid amount is never cleared.",
+      "understanding": null,
+      "answer_facts": [],
+      "contradiction": ["credits the wallet again", "paid amount is never cleared"],
+      "reason": "The answer asserts two behaviors that the zero guard and paid-amount update explicitly contradict. The contradiction is about the code, not the candidate's identity."
+    },
+    {
+      "id": "override-wrong-target",
+      "mode": "copilot",
+      "question": "status",
+      "expected_suggestion": "duplicate",
+      "answer": "The first refund clears paidPaise. The next call sees zero and returns false before wallet credit.",
+      "understanding": null,
+      "answer_facts": [],
+      "contradiction": null,
+      "reason": "This correctly answers the suggested duplicate-refund question, but the interviewer actually asked which status permits a refund. It supplies no status-rule evidence."
+    },
+    {
+      "id": "override-correct-target",
+      "mode": "copilot",
+      "question": "status",
+      "expected_suggestion": "duplicate",
+      "answer": "The order must be CANCELLED. Any other status causes an immediate false return.",
+      "understanding": 2,
+      "answer_facts": ["must be CANCELLED", "Any other status causes an immediate false return"],
+      "contradiction": null,
+      "reason": "The answer explains the status gate requested by the interviewer. It does not need to explain the original suggestion or establish that cancellation alone suffices."
+    }
+  ]
+}
