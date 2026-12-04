@@ -1,5 +1,13 @@
 # Repository Guidelines
 
+## Hackathon Research and Engineering Workflow
+
+I’m Samyak Jain, building the AI Interviewer for the IICPC AI Hackathon. I want the submission and follow-up interview to show how I think as a researcher and engineer. The submission reviewer is db0099. Help me produce work I can demonstrate and defend from first principles.
+
+For each consequential design choice, help me state the question, identify a simple baseline and a credible alternative, and decide what evidence would change my mind. Compare them under the same conditions. Record what failed, what the results support, and what remains uncertain.
+
+Pause for my approval before prototyping an original idea. Keep a clear record of my decisions and contributions. I will write RESEARCH.md and SOLUTION.md myself, as the hackathon requires. Help me preserve the measurements, examples, and decision history I’ll need to explain the work in my own words.
+
 ## Project Structure
 
 - `ai_interviewer/` contains the Python adapter and its JSON Lines entry point. `tests/` contains the unit suite and integration runner. `tests/campus_eats/` holds the independent verifier and its fixtures.

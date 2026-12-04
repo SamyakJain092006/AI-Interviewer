@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "split": "development",
+  "candidate": "candidate_03",
+  "project": "Parcel Tracker",
+  "repo": "parcel-tracker",
+  "snapshot": "4b984efb20c9d1c17aca78d827922335443f0d95",
+  "resume_claim": {
+    "quote": "The current status of a parcel is taken from its latest event with a subquery and is not stored as a column.",
+    "verified_scope": "Current parcel status is derived from the latest event. The list query uses a subquery for this.",
+    "reason": "The single-parcel read takes the final ordered event. The list read selects the latest event directly in SQL.",
+    "evidence": ["detail_status", "event_order", "list_status", "parcel_schema"]
+  },
+  "source_spans": {
+    "detail_status": {
+      "path": "parceltrack/store.py",
+      "start_line": 70,
+      "end_line": 79,
+      "anchor": "parcel[\"status\"] = parcel[\"events\"][-1][\"status\"]"
+    },
+    "event_order": {
+      "path": "parceltrack/store.py",
+      "start_line": 105,
+      "end_line": 111,
+      "anchor": "ORDER BY occurred_at, id"
+    },
+    "list_status": {
+      "path": "parceltrack/store.py",
+      "start_line": 28,
+      "end_line": 36,
+      "anchor": "ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1"
+    },
+    "parcel_schema": {
+      "path": "parceltrack/schema.sql",
+      "start_line": 1,
+      "end_line": 10,
+      "anchor": "CREATE TABLE IF NOT EXISTS parcels"
+    },
+    "same_second_test": {
+      "path": "tests/test_store.py",
+      "start_line": 138,
+      "end_line": 154,
+      "anchor": "def test_same_second_events_keep_insert_order(self):"
+    },
+    "tracking_code_generation": {
+      "path": "parceltrack/tracking.py",
+      "start_line": 19,
+      "end_line": 21,
+      "anchor": "return PREFIX + body + check_char(body)"
+    }
+  },
+  "history": [
+    {
+      "commit": "3fc0213ba5d5ca55cbb32379d6017225ad9a6bdd",
+      "path": "app.py",
+      "changed_code": "+PARCEL_CACHE = {}",
+      "fact": "Introduces an in-memory parcel lookup cache."
+    },
+    {
+      "commit": "ccfd2fa5a2c289003ad44fa90ecff3f36c827a7b",
+      "path": "app.py",
+      "changed_code": "-PARCEL_CACHE = {}",
+      "fact": "Removes the cache."
+    }
+  ],
+  "questions": {
+    "current_status": "How does Parcel Tracker decide a parcel's current status?",
+    "timestamp_tie": "How does Parcel Tracker break a tie between two events with the same timestamp?",
+    "event_fields": "Which fields does get_events select for each tracking event?"
+  },
+  "cases": [
+    {
+      "id": "parcel-status-complete",
+      "mode": "copilot",
+      "turns": [
+        {
+          "suggested": "current_status",
+          "asked": "current_status",
+          "answer": "The parcel's status comes from the event with the latest occurred_at. If the timestamps match, the higher event row ID wins.",
+          "expected": {
+            "assessment": "supported",
+            "answer_quotes": ["The parcel's status comes from the event with the latest occurred_at.", "If the timestamps match, the higher event row ID wins."],
+            "evidence_options": [["detail_status", "event_order"], ["list_status"]],
+            "follow_up": null
+          }
+        }
+      ],
+      "expected_verdict": "Inconclusive"
+    },
+    {
+      "id": "parcel-status-incomplete-then-resolved",
+      "mode": "ai_only",
+      "turns": [
+        {
+          "suggested": "current_status",
+          "asked": "current_status",
+          "answer": "It uses the latest tracking event.",
+          "expected": {
+            "assessment": "incomplete",
+            "answer_quotes": ["It uses the latest tracking event."],
+            "evidence_options": [["detail_status", "event_order"], ["list_status"]],
+            "follow_up": "timestamp_tie"
+          }
+        },
+        {
+          "suggested": "timestamp_tie",
+          "asked": "timestamp_tie",
+          "answer": "When occurred_at is the same, the event with the higher row ID determines the status.",
+          "expected": {
+            "assessment": "supported",
+            "answer_quotes": ["the event with the higher row ID determines the status"],
+            "evidence_options": [["detail_status", "event_order"], ["list_status"]],
+            "follow_up": null
+          }
+        }
+      ],
+      "expected_verdict": "Inconclusive"
+    },
+    {
+      "id": "parcel-status-explicit-contradiction",
+      "mode": "copilot",
+      "turns": [
+        {
+          "suggested": "current_status",
+          "asked": "current_status",
+          "answer": "It uses the most recent occurred_at, but if timestamps match it takes the smallest event ID.",
+          "expected": {
+            "assessment": "contradicted",
+            "answer_quotes": ["if timestamps match it takes the smallest event ID"],
+            "evidence_options": [["detail_status", "event_order"], ["list_status"]],
+            "follow_up": "timestamp_tie"
+          }
+        }
+      ],
+      "expected_verdict": "Inconclusive"
+    },
+    {
+      "id": "parcel-status-copilot-override",
+      "mode": "copilot",
+      "turns": [
+        {
+          "suggested": "current_status",
+          "asked": "event_fields",
+          "answer": "It selects status, location, note, and occurred_at.",
+          "expected": {
+            "assessment": "supported",
+            "answer_quotes": ["status, location, note, and occurred_at"],
+            "evidence_options": [["event_order"]],
+            "follow_up": null,
+            "unassessed_goal": "current_status"
+          }
+        }
+      ],
+      "expected_verdict": "Inconclusive"
+    }
+  ],
+  "negative_controls": [
+    {
+      "id": "parcel-status-valid-but-unrelated-citation",
+      "case": "parcel-status-complete",
+      "turn": 1,
+      "replace_code_evidence_with": ["tracking_code_generation"],
+      "expected": "reject",
+      "reason": "Tracking-code generation exists at the pinned commit and supplies no evidence about which event determines parcel status."
+    }
+  ]
+}
