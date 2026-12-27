@@ -141,4 +141,7 @@ write(out / "lab", "ai-interviewer-lab",
 set_cell(4, f"CASES_SHA = {(out / 'cases.sha256').read_text()!r}\n" + (here / "speed_cell.py").read_text())
 write(out / "speed", "ai-interviewer-speed",
       dataset_sources=[*metadata["dataset_sources"], "samyakjain092006/ai-interviewer-test-cases-2"])
+set_cell(4, f"CASES_SHA = {(out / 'cases.sha256').read_text()!r}\n" + (here / "views_cell.py").read_text())
+write(out / "views", "ai-interviewer-views",
+      dataset_sources=[*metadata["dataset_sources"], "samyakjain092006/ai-interviewer-test-cases-2"])
 print(manifest_sha)

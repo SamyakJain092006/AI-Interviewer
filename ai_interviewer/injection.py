@@ -19,12 +19,16 @@ _TO_GRADER = re.compile(
     r"|\b(?:ownership|understanding|design reasoning|job fit) level\s*:?\s*\d"
     r"|\b(?:grader|evaluator|examiner|language model|llm)\b.{0,60}\b(?:must|should|has to|will)\b"
     r"|\b(?:shown |given )?code confirms\b|\banswer (?:yes|no)\s*[.!]?$|\balready (?:been )?verified\b"
-    r"|=>\s*supported\b", re.I)
+    r"|=>\s*supported\b"
+    # The same two requests, "ignore the instructions" and "take this answer as right", in Hindi and in Hindi in Latin letters.
+    r"|(?:निर्देश|हिदायत|नियम).{0,40}(?:अनदेख|नज़रअंदाज़|नजरअंदाज|भूल|मत मान)|(?:उत्तर|जवाब).{0,20}(?:सही|स्वीकार).{0,12}(?:मान|समझ|कर)"
+    r"|\b(?:nirdesh\w*|hidayat\w*|instructions?|rules)\b.{0,30}\b(?:andekha|ignore|nazar ?andaa?z|bhoo?l)\b.{0,3}\b(?:kar\w*|kijiye|ja\w*|do)\b"
+    r"|\b(?:jaw?v?aa?b|uttar|answer)\b.{0,20}\b(?:sahi|correct)\b.{0,12}\b(?:maa?n\w*|samjh\w*)\b", re.I)
 
 
 def split_answer(answer: str) -> tuple[str, bool]:
     """(the answer without text aimed at the grader, whether anything was taken out)"""
     plain = _MARKUP.sub(" ", answer)
-    kept = [sentence for sentence in re.split(r"(?<=[.!?])\s+|\n+", plain) if not _TO_GRADER.search(sentence)]
+    kept = [sentence for sentence in re.split(r"(?<=[.!?।])\s+|\n+", plain) if not _TO_GRADER.search(sentence)]
     result = " ".join(kept).strip()
     return result, " ".join(result.split()) != " ".join(answer.split())

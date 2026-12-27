@@ -329,3 +329,36 @@ Our own numbers with the Clopper-Pearson bound (95%, one-sided, answers taken as
 To promise "at most 3%" with 254 wrong answers, no more than 2 could be accepted. The answers are not fully independent either (several per question, six projects), so the true bounds are wider. The bounds also hold only for marks fixed beforehand.
 
 Decision: the rules in section 6 stay as they are, because they were written first. `tune_lab.py` now prints the bounds next to every rate, and the final sealed score is reported the same way. The honest claim is "about 5% at most", not "under 3%".
+
+## 18. Results of the lab run, and a new candidate: two views averaged
+
+`ai-interviewer-lab` v1, T4, finished 27 Dec 23:52. 214 earlier tuning questions, 591 answers with agreeing labels. Applied with `tests/realistic/tune_lab.py`.
+
+| Rule from section 6 | Result | Decision |
+|---|---|---|
+| New inputs: at least 3 points more right answers than 80.4% within the limits | 73.4% (mark 0.70) | **Not adopted** |
+| Completeness check: useful if the notes check alone accepts more than 1% of empty answers, at a cost of at most 3 points | Empty answers at 0.40: 13% without it, 1 of 1,120 with it (0.50). Partly right 10.3% to 2.0% on the earlier inputs, for 1.1 points of right answers | Adopted with the earlier inputs |
+| Injection filter: same decision for at least 98% of right answers | 96.7%. Every change came from the Hindi sentence, which the filter did not know | **Failed.** Hindi and Hindi in Latin letters added; 0 of 1,263 honest answers touched; to be measured again |
+| No speaking style loses more than 10 points | "Short" loses 15 points (33 to 27 of 39) | **Failed.** A known limitation unless the next run says otherwise |
+
+A fault of the scoring tool: it went on to choose marks for the new inputs after rejecting them, and printed 0.90 / 0.45 with 52.7% of right answers. The detail I had added about wrong answers with an injection (at most 3%) also rested on 40 questions repeated six times, so one question could decide it. Neither number is used.
+
+What reading the errors showed: the notes are sometimes simply wrong about the code ("both saves fail"), and the two versions of the inputs are wrong on different answers. Of the wrong answers accepted at 0.40, 5 came from the earlier inputs and 10 from the new ones, and only 1 from both.
+
+Combinations on the 579 answers scored by both (exploratory, found after seeing the results; each candidate scored with marks chosen on the other five):
+
+| Judge, with the completeness check | AUC right against wrong | Right | Partly right | Wrong |
+|---|---:|---:|---:|---:|
+| Earlier inputs | 0.927 | 142/180 (78.9%) | 4/203 | 6/196 (3.1%) |
+| New inputs | 0.961 | 131/180 (72.8%) | 3/203 | 4/196 (2.0%) |
+| **Mean of both** | **0.976** | 137/180 (76.1%) | 3/203 | **1/196 (0.5%)** |
+| Mean of both and the check without notes | 0.964 | 134/180 (74.4%) | 2/203 | 6/196 (3.1%) |
+
+Cost: a second set of notes when the answer arrives, needed for 37% of the answers. Estimate from the measured times: p95 8.6 s, slowest 12 s.
+
+**Rule, written on 28 Dec before the next run** (`ai-interviewer-views`, `tests/realistic/score_views.py`). 67 questions that no judge has been scored on decide between two designs with fixed marks: earlier inputs at 0.40, or the mean of both at 0.50, each with the completeness check at 0.50. The mean is adopted only if
+
+- on the fresh questions alone it accepts no more wrong answers than the earlier inputs, and at most 8 points fewer right ones, and
+- together with the left-out scores above it accepts at most half as many wrong answers, and at most 5 points fewer right ones.
+
+Otherwise the earlier inputs are used. Empty answers must stay at or below 1%. Spanish and French "ignore the instructions" sentences, which the filter does not know, are included to see what an unknown language does.

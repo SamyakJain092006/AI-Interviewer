@@ -110,6 +110,11 @@ CLAIM_THRESHOLD = 0.95
 THRESHOLDS = dict.fromkeys(("how", "case", "example", "what", "change", "why", "adapt", "next"), (0.40, 0.95))
 CONFIRM_THRESHOLD = 0.99   # and the second opinion must say no at least this clearly
 COVERS_THRESHOLD = 0.50    # provisional: being measured in ai-interviewer-lab v1
+# How the judge looks at an answer. "file": instructions for each kind of question, and the code with its path and signature.
+# "excerpt": the plain excerpt, with the general instructions for special cases. The two go wrong on different answers, so
+# with both the marks apply to the mean probability of yes.
+VIEWS = ("file",)
+SECOND_VIEW_FROM = 0.02    # below this in the first view, the second one changed no decision on the tuning answers
 
 
 def shown_code(source) -> str:
@@ -124,6 +129,14 @@ def shown_code(source) -> str:
             break
         above.insert(0, line)
     return "\n".join([f"File {source.source.path}", *above, text])
+
+
+def view(name: str, purpose: str, question: str, source) -> tuple[str, str, str]:
+    """(purpose, question, code) as one view of the judge reads them."""
+    if name == "file":
+        return purpose, question, shown_code(source)
+    purpose = "how" if purpose in ("case", "example", "next") else purpose
+    return purpose, question.rsplit("Follow-up question: ", 1)[-1], getattr(source, "text", None) or ""
 
 
 def data_prompt(renderer: PromptRenderer, instructions: str, fields: dict, code: str, prefix: str = "",
@@ -197,18 +210,21 @@ class NotesJudge:
 
     checks_the_question = True
 
-    def __init__(self, backend, renderer: PromptRenderer, thresholds: dict):
+    def __init__(self, backend, renderer: PromptRenderer, thresholds: dict, views: tuple[str, ...] = VIEWS):
         self.backend = backend
         self.renderer = renderer
         self.thresholds = thresholds
+        self.views = views
         self.notes = {}
 
     def prepare(self, purpose: str, question: str, source) -> None:
-        """Write the notes for a question. Safe to call again: the same question gives the same notes."""
-        code = shown_code(source)
-        key = (purpose, question, code)
-        if code and key not in self.notes:
-            self.notes[key] = write_notes(self.backend, self.renderer, purpose, question, code)
+        """Write the notes of the first view. Safe to call again: the same question gives the same notes."""
+        self._notes(*view(self.views[0], purpose, question, source))
+
+    def _notes(self, *key, deadline_s=LIMITS["call_seconds"]) -> str:
+        if key[2] and key not in self.notes:
+            self.notes[key] = write_notes(self.backend, self.renderer, *key, deadline_s)
+        return self.notes.get(key, "")
 
     def choose_code(self, question: str, codes: list[str]) -> int | None:
         """The position of the excerpt a question is about, or None."""
@@ -234,25 +250,34 @@ class NotesJudge:
             first = len(answer) - len(answer.lstrip())
             return Proposal(request.turn, request.criterion, relation, request.source, (first, len(answer.rstrip())))
 
-        code = shown_code(request.source)
+        def left():
+            return LIMITS["call_seconds"] - (monotonic() - started)
+
+        def check(name):
+            seen = view(name, request.purpose, request.question, request.source)
+            notes = self._notes(*seen, deadline_s=left())
+            return check_answer(self.backend, self.renderer, *seen, notes, answer, left()) if notes else None
+
         answer = split_answer(request.answer)[0]
-        if not code or not answer:
+        if not shown_code(request.source) or not answer:
             return proposal("unresolved")
         try:
-            self.prepare(request.purpose, request.question, request.source)
-            notes = self.notes[request.purpose, request.question, code]
-            if not notes:
+            found = check(self.views[0])
+            if found is None:
                 return proposal("unresolved")
-            found = check_answer(self.backend, self.renderer, request.purpose, request.question, code, notes, answer,
-                                 LIMITS["call_seconds"] - (monotonic() - started))
-            yes, no = self.thresholds[request.purpose]
-            left = LIMITS["call_seconds"] - (monotonic() - started)
-            if found["yes"] >= yes:
-                complete = covers_question(self.backend, self.renderer, request.purpose, request.question, answer, left)
-                return proposal("supported" if complete["yes"] >= COVERS_THRESHOLD else "incomplete")
-            if found["no"] >= no and confirm_wrong(self.backend, self.renderer, request.question, code, answer,
-                                                   left)["no"] >= CONFIRM_THRESHOLD:
-                return proposal("contradicted")
+            support, against = self.thresholds[request.purpose]
+            others = self.views[1:]
+            if found["yes"] >= (SECOND_VIEW_FROM if others else support):
+                complete = covers_question(self.backend, self.renderer, request.purpose, request.question, answer, left())
+                if complete["yes"] < COVERS_THRESHOLD:   # it earns nothing whatever another view says
+                    return proposal("incomplete" if found["yes"] >= support else "unresolved")
+                seen = [found, *(check(name) or {"yes": 0.0} for name in others)]
+                if sum(each["yes"] for each in seen) / len(seen) >= support:
+                    return proposal("supported")
+            if found["no"] >= against:
+                _, question, code = view(self.views[0], request.purpose, request.question, request.source)
+                if confirm_wrong(self.backend, self.renderer, question, code, answer, left())["no"] >= CONFIRM_THRESHOLD:
+                    return proposal("contradicted")
             return proposal("unresolved")
         except Exception:   # a failed model call must never stop an interview or count against a candidate
             return proposal("unresolved")
