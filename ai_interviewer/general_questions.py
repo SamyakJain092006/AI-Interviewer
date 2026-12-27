@@ -1,0 +1,286 @@
+"""Select line-preserving function excerpts from prepared, committed sources."""
+
+import ast
+from bisect import bisect_right
+from dataclasses import dataclass
+from itertools import zip_longest
+from pathlib import PurePosixPath
+import re
+
+from .retrieval import SourceExcerpt, terms
+
+
+MIN_BODY_LINES = 5
+MAX_BODY_LINES = 80
+FUNCTIONS_PER_PROJECT = 3
+
+_NAME = r"[A-Za-z_$][\w$]*"
+_PYTHON = re.compile(rf"^\s*(?:async\s+)?def\s+({_NAME})\s*\(")
+_JS = re.compile(
+    rf"^[ \t]*(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s*\*?\s*(?P<function>{_NAME})\s*\("
+    rf"|^[ \t]*(?:(?:export|const|let|var|async|static|readonly|public|private|protected)\s+)*"
+    rf"(?P<arrow>{_NAME})\s*[:=]\s*(?:async\s+)?(?=\(|{_NAME}\s*=>)"
+    rf"|^[ \t]*(?:(?:async|static|get|set|public|private|protected|override)\s+)*"
+    rf"(?P<method>{_NAME})\s*\(",
+    re.M,
+)
+_GO = re.compile(rf"^[ \t]*func\s+(?:\([^()\n]+\)\s+)?({_NAME})(?:\[[^\n]*?\])?\s*\(", re.M)
+_RUST = re.compile(
+    rf"^[ \t]*(?:pub(?:\([^\n)]*\))?\s+)?(?:(?:async|unsafe|const|extern)\s+)*"
+    rf"fn\s+({_NAME})(?:<[^\n]*?>)?\s*\(", re.M
+)
+_TYPED = re.compile(
+    rf"^[ \t]*(?:(?:(?!(?:return|throw|new|else)\b)[\w:]+(?:<[^;{{}}\n]*?>)?"
+    rf"(?:\[\])?[ \t]+)+[&* \t]*)?(?P<name>{_NAME}(?:::{_NAME})*)\s*\(",
+    re.M
+)
+_KOTLIN = re.compile(
+    rf"^[ \t]*(?:(?:public|private|protected|internal|override|open|inline|suspend|operator|final|abstract|tailrec|infix)\s+)*"
+    rf"fun\s+(?:<[^\n>]*>\s*)?(?:[\w.<>?, ]+\.)?({_NAME})\s*\(", re.M)
+_KOTLIN_SUFFIX = re.compile(r"\s*(?::\s*[^={}\n]+)?\s*\{")
+_JS_SUFFIX = re.compile(r"\s*(?::\s*[^;{}=\n]+)?\s*(?P<arrow>=>\s*)?\{")
+_TYPED_SUFFIX = re.compile(
+    r"\s*(?:(?:const|noexcept|override|final)\b\s*|[&]+\s*)*"
+    r"(?:(?:throws\s+|->\s*)[^;{}\n]+\s*)?\{"
+)
+_GO_SUFFIX = re.compile(r"\s*(?:\([^;{}]*?\)|[\w\[\]*., \t]+)?\s*\{")
+_RUST_SUFFIX = re.compile(r"\s*(?:->[^;{}]+)?(?:where\s+[^;{}]+)?\s*\{")
+_BRACED = {
+    **dict.fromkeys((".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"), (_JS, _JS_SUFFIX)),
+    **dict.fromkeys((".java", ".cs", ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx"),
+                    (_TYPED, _TYPED_SUFFIX)),
+    ".go": (_GO, _GO_SUFFIX),
+    ".rs": (_RUST, _RUST_SUFFIX),
+    ".kt": (_KOTLIN, _KOTLIN_SUFFIX),
+}
+FUNCTION_SUFFIXES = {".py", *_BRACED}
+_CONTROL = {"if", "else", "for", "while", "switch", "catch", "with", "try", "do", "synchronized",
+            "lock", "using", "foreach", "match", "loop", "when", "return", "throw", "namespace"}
+_NON_SOURCE_DIRS = {
+    "test", "tests", "__tests__", "testdata", "spec", "specs", "__mocks__", "vendor", "vendors",
+    "vendored", "node_modules", "third_party", "third-party", "thirdparty", "external", "deps",
+    "generated", "gen", "dist", "build", "target", "obj",
+}
+_NON_SOURCE_NAME = re.compile(
+    r"(?:^(?:test|spec|generated)[_.-]|[_.-](?:test|spec|min|generated|gen|g|designer|pb)\.[^.]+$)",
+    re.I,
+)
+_TEST_CLASS = re.compile(r"(?:^Test[A-Z]|(?:Test|Tests|Spec|Specs)\.[^.]+$)")
+_GENERATED = re.compile(r"(?im)^\s*(?://+|#|/\*+|\*)[^\n]*(?:@generated|auto.generated|"
+                        r"automatically generated|code generated|do not edit)")
+
+# Mask comments and literals before matching delimiters. Preserve character
+# offsets so conditions and excerpts can be copied from the original source.
+_PERIPHERAL_DIRS = {"demo", "demos", "scripts", "example", "examples", "sample", "samples", "bench", "benches",
+                    "benchmark", "benchmarks", "test", "tests", "doc", "docs", "tutorial", "tutorials", "fixtures",
+                    "extras", "tools", ".github"}
+_PERIPHERAL_STEMS = ("demo", "bench", "__init__", "test", "conf", "setup")
+# Entry points and boilerplate say little about how a project works.
+_WEAK_NAME = re.compile(r"(?:main|__\w+__|build_parser|make_parser|parse_args|usage|print_help|toString|equals|hashCode)\Z")
+_LITERAL = re.compile(
+    r"//[^\n]*|/\*[\s\S]*?\*/|\"(?:\\[\s\S]|[^\"\\])*\""
+    r"|'(?:\\[^\n]|[^'\\\n])'|`(?:\\[\s\S]|[^`\\])*`"
+)
+_IF = re.compile(r"\bif\s*")
+_DELIMITER = re.compile(r"[(){}]")
+
+
+@dataclass(frozen=True)
+class Function:
+    name: str
+    condition: str
+    excerpt: SourceExcerpt
+
+    def questions(self):
+        path = " ".join(self.excerpt.source.path.split())
+        primary = f"In {path}, what does {self.name} do, and how does it do it?"
+        if self.condition:
+            follow = f"In {path}, what happens in {self.name} when {self.condition}?"
+        else:
+            follow = f"In {path}, what does {self.name} return or change, and why?"
+        return primary, follow
+
+
+def peripheral(path):
+    """Sort key that puts a project's own source before its examples, docs, scripts and tests."""
+    file = PurePosixPath(path.casefold())
+    return (bool(_PERIPHERAL_DIRS.intersection(file.parts[:-1])
+                 or file.stem.startswith(_PERIPHERAL_STEMS)), path)
+
+
+def weak_name(name):
+    return _WEAK_NAME.match(name.rpartition("::")[2]) is not None
+
+
+def _python_bodies(source, lines, min_lines):
+    try:
+        tree = ast.parse(source.text)
+    except (SyntaxError, ValueError, RecursionError):
+        return
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if not _PYTHON.match(lines[node.lineno - 1]):
+            continue
+        first, last = node.body[0].lineno, node.end_lineno
+        if not min_lines <= last - first + 1 <= MAX_BODY_LINES:
+            continue
+        branch = min((child for child in ast.walk(node) if isinstance(child, ast.If)),
+                     key=lambda child: (child.lineno, child.col_offset), default=None)
+        condition = ast.get_source_segment(source.text, branch.test) if branch else ""
+        yield node.name, first, last, condition
+
+
+def _closing_delimiters(code):
+    stacks = {"(": [], "{": []}
+    closing = {")": "(", "}": "{"}
+    pairs = {}
+    for match in _DELIMITER.finditer(code):
+        char = match[0]
+        if char in stacks:
+            stacks[char].append(match.start())
+        elif stacks[closing[char]]:
+            pairs[stacks[closing[char]].pop()] = match.start()
+    return pairs
+
+
+def _brace_condition(code, original, pairs, start, stop, bare_conditions):
+    for branch in _IF.finditer(code, start, stop):
+        begin = branch.end()
+        if bare_conditions:
+            end = code.find("{", begin, stop)
+            if end != -1:
+                return original[begin:end]
+        elif code[begin:begin + 1] == "(":
+            end = pairs.get(begin, stop)
+            if end < stop:
+                return original[begin + 1:end]
+    return ""
+
+
+def _braced_bodies(source, suffix, min_lines):
+    original = source.text
+    code = _LITERAL.sub(lambda match: re.sub(r"[^\n]", " ", match[0]), original)
+    pairs = _closing_delimiters(code)
+    newlines = [match.start() for match in re.finditer("\n", code)]
+    declaration, ending = _BRACED[suffix]
+    for match in declaration.finditer(code):
+        name = match[match.lastgroup or 1]
+        if name in _CONTROL:
+            continue
+        parameters = match.end() if match.lastgroup == "arrow" else match.end() - 1
+        if match.lastgroup == "arrow" and code[parameters:parameters + 1] != "(":
+            parameter = re.match(_NAME, code[parameters:])
+            after_parameters = parameters + parameter.end() if parameter else None
+        else:
+            end = pairs.get(parameters)
+            after_parameters = end + 1 if end is not None else None
+        if after_parameters is None:
+            continue
+        header_end = ending.match(code, after_parameters)
+        if header_end is None or (declaration is _JS
+                                  and bool(header_end["arrow"]) != (match.lastgroup == "arrow")):
+            continue
+        opening = header_end.end() - 1
+        closing = pairs.get(opening)
+        if closing is None:
+            continue
+        body = original[opening + 1:closing]
+        start = opening + 1 + len(body) - len(body.lstrip())
+        stop = opening + len(body.rstrip())
+        if start > stop:
+            continue
+        first = bisect_right(newlines, start) + 1
+        last = bisect_right(newlines, stop) + 1
+        if min_lines <= last - first + 1 <= MAX_BODY_LINES:
+            condition = _brace_condition(code, original, pairs, start, closing, suffix in {".go", ".rs"})
+            yield name, first, last, condition
+
+
+def enclosing_function(source, line):
+    """Return the smallest function that contains a line, also in test files."""
+    suffix = PurePosixPath(source.path.casefold()).suffix
+    if suffix not in FUNCTION_SUFFIXES or any("\r" in text for text in source.lines):
+        return None
+    bodies = (_python_bodies(source, source.lines, 1) if suffix == ".py" else _braced_bodies(source, suffix, 1))
+    around = [body for body in bodies if body[1] <= line <= body[2]]
+    if not around:
+        return None
+    name, first, last, condition = min(around, key=lambda body: (body[2] - body[1], body[1]))
+    return Function(name, " ".join((condition or "").split()),
+                    SourceExcerpt(source, first, last, "\n".join(source.lines[first - 1:last])))
+
+
+def function_pool(source, *, min_lines=MIN_BODY_LINES):
+    path = PurePosixPath(source.path.casefold())
+    if (path.suffix not in FUNCTION_SUFFIXES or _NON_SOURCE_DIRS.intersection(path.parts[:-1])
+            or _NON_SOURCE_NAME.search(path.name) or _TEST_CLASS.search(PurePosixPath(source.path).name)
+            or _GENERATED.search(source.text[:4096])
+            or re.search(r"[\x00-\x1f\x7f]", source.path)):
+        return
+    lines = source.lines
+    # Python accepts bare CR as a newline. Snapshot evidence counts LF lines.
+    if any("\r" in line for line in lines):
+        return
+    bodies = (_python_bodies(source, lines, min_lines) if path.suffix == ".py"
+              else _braced_bodies(source, path.suffix, min_lines))
+    for name, first, last, condition in bodies:
+        excerpt = SourceExcerpt(source, first, last, "\n".join(lines[first - 1:last]))
+        yield Function(name, " ".join((condition or "").split()), excerpt)
+
+
+def _whole_script(sources):
+    """For a project without any function, ask about its main file as a whole."""
+    scripts = [source for source in sources if source.lines and not any("\r" in line for line in source.lines)
+               and PurePosixPath(source.path.casefold()).suffix in FUNCTION_SUFFIXES | {".sh", ".sql", ".rb"}
+               and not re.search(r"[\x00-\x1f\x7f]", source.path)]
+    if not scripts:
+        return []
+    source = min(scripts, key=lambda item: (peripheral(item.path)[0], -len(item.lines), item.path))
+    last = min(len(source.lines), MAX_BODY_LINES)
+    return [Function("the script", "", SourceExcerpt(source, 1, last, "\n".join(source.lines[:last])))]
+
+
+def select_functions(preparation, *, max_pairs, reserved_questions=()):
+    """Round-robin through ranked functions in preparation's project order."""
+    if max_pairs <= 0:
+        return []
+    ranked = []
+    for project in preparation.projects:
+        if project.repository is None:
+            continue
+        query = terms(" ".join([*(claim.text for claim in project.match.claims),
+                                *preparation.requirements])).keys()
+
+        def rank(function):
+            excerpt = function.excerpt
+            overlap = query & terms(f"{function.name} {excerpt.text}").keys()
+            return (peripheral(excerpt.source.path)[0], weak_name(function.name), -len(overlap),
+                    excerpt.source.path, excerpt.first)
+
+        functions = sorted((function for source in project.repository.sources
+                            for function in function_pool(source)), key=rank)
+        functions = (functions or [function for source in project.repository.sources
+                                   for function in function_pool(source, min_lines=1)]
+                     or _whole_script(project.repository.sources))
+        # Overloads and cross-repo paths can produce identical question text.
+        # Deduplicate before the per-project cap so asked() can bind each pair.
+        unique = {}
+        for function in functions:
+            primary, _ = function.questions()
+            unique.setdefault(primary.casefold(), function)
+        ranked.append(list(unique.values())[:FUNCTIONS_PER_PROJECT])
+    selected = []
+    seen = {" ".join(question.split()).casefold() for question in reserved_questions}
+    for row in zip_longest(*ranked):
+        for function in row:
+            if function is None:
+                continue
+            keys = {question.casefold() for question in function.questions()}
+            if keys & seen:
+                continue
+            selected.append(function)
+            seen.update(keys)
+            if len(selected) == max_pairs:
+                return selected
+    return selected

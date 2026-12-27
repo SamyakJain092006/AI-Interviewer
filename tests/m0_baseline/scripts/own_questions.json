@@ -1,0 +1,25 @@
+{
+  "notes_after_each_turn": true,
+  "turns": [
+    {
+      "question": "What does your main project do, in a few sentences?",
+      "answer": "I wrote that part myself. It reads the input, processes it step by step and writes the result."
+    },
+    {
+      "question": "Which part of the project did you write yourself?",
+      "answer": "I am not completely sure, but I think it was done that way to keep the code simple."
+    },
+    {
+      "question": "Walk me through what happens when the program runs.",
+      "answer": "Yes, I tested it by running it locally and checking the output by hand."
+    },
+    {
+      "question": "What trade-off did you make in the design, and why?",
+      "answer": "That part was the hardest. I rewrote it a couple of times until it worked."
+    },
+    {
+      "question": "How would you change the project if the data were ten times larger?",
+      "answer": "It handles errors by checking the values first and skipping the bad ones."
+    }
+  ]
+}

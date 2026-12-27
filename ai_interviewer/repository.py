@@ -1,6 +1,6 @@
 """Bounded, read-only access to a repository's pinned main commit."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import os
 from pathlib import Path
@@ -61,6 +61,9 @@ class HistoryEntry:
     author_time: int
     committer_time: int
     changed_paths: tuple[str, ...]
+    author_name: str = ""
+    author_email: str = ""
+    parents: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,7 @@ class DiffExcerpt:
     commit: str
     paths: tuple[str, ...]
     text: str
+    omissions: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -140,8 +144,7 @@ def _valid_source_path(path: str) -> bool:
             and all(part not in ("", ".", "..") for part in path.split("/")))
 
 
-def _tree_entries(path: Path, commit: str, paths: tuple[str, ...], limits: GitLimits) -> dict[str, _TreeEntry]:
-    data = _run_git(path, ("ls-tree", "-l", "-z", "--full-tree", commit, "--", *paths), limits)
+def _parse_tree(data: bytes) -> dict[str, _TreeEntry]:
     entries = {}
     try:
         for record in data.rstrip(b"\0").split(b"\0") if data else ():
@@ -154,6 +157,10 @@ def _tree_entries(path: Path, commit: str, paths: tuple[str, ...], limits: GitLi
     except ValueError as error:
         raise GitReadError("invalid_tree") from error
     return entries
+
+
+def _tree_entries(path: Path, commit: str, paths: tuple[str, ...], limits: GitLimits) -> dict[str, _TreeEntry]:
+    return _parse_tree(_run_git(path, ("ls-tree", "-l", "-z", "--full-tree", commit, "--", *paths), limits))
 
 
 def _first_parent(path: Path, commit: str, limits: GitLimits) -> str | None:
@@ -203,6 +210,18 @@ class Snapshot:
     limits: GitLimits
     shallow: bool
 
+    def source_paths(self) -> tuple[dict[str, int], str | None]:
+        """Return regular file sizes and any limit on the tree listing."""
+        reason = None
+        try:
+            data = _run_git(self.path, ("ls-tree", "-r", "-l", "-z", "--full-tree", self.commit), self.limits)
+        except GitReadError as error:
+            data = error.partial_output[:error.partial_output.rfind(b"\0") + 1]
+            reason = error.reason
+        entries = _parse_tree(data)
+        return {path: entry.size for path, entry in entries.items()
+                if entry.mode in _FILE_MODES and entry.size is not None and _valid_source_path(path)}, reason
+
     def read_source(self, path: str) -> SourceFile | None:
         if not _valid_source_path(path):
             return None
@@ -249,7 +268,46 @@ class Snapshot:
             return HistoryScan(commits, False, "shallow_history")
         return HistoryScan(commits, True)
 
-    def read_diff(self, commit: str, paths: tuple[str, ...]) -> DiffExcerpt | None:
+    def with_authors(self, commits: tuple[HistoryEntry, ...]) -> tuple[HistoryEntry, ...]:
+        if not commits:
+            return ()
+        output = _run_git(self.path, ("log", "--topo-order", "--no-notes", "--no-show-signature",
+                                     "-z", "--format=%H%x00%an%x00%ae%x00%P",
+                                     f"--max-count={len(commits)}", self.commit, "--"), self.limits)
+        fields = output[:-1].split(b"\0")
+        if len(fields) != 4 * len(commits):
+            raise GitReadError("incomplete_authors")
+        result = []
+        for entry, (commit, name, email, parents) in zip(commits, zip(*[iter(fields)] * 4)):
+            if commit != entry.commit.encode("ascii"):
+                raise GitReadError("unmatched_authors")
+            result.append(replace(entry, author_name=name.decode("utf-8", "replace"),
+                                  author_email=email.decode("utf-8", "replace"),
+                                  parents=tuple(parents.decode("ascii").split())))
+        return tuple(result)
+
+    def blame_counts(self, source: SourceFile, *, timeout: float) -> dict[str, int]:
+        """Count surviving lines by object ID, without trusting local identity remapping."""
+        if source.commit != self.commit or not _valid_source_path(source.path):
+            raise GitReadError("unmatched_source")
+        limits = GitLimits(max_command_bytes=self.limits.max_command_bytes,
+                           timeout_seconds=min(timeout, self.limits.timeout_seconds))
+        output = _run_git(self.path, ("blame", "--incremental", "--no-textconv",
+                                     "--ignore-revs-file", "", self.commit, "--", source.path),
+                          limits, attributes_commit=self.commit)
+        counts = {}
+        for line in output.split(b"\n"):
+            fields = line.split()
+            if len(fields) == 4 and _OBJECT_ID.fullmatch(fields[0]) and all(
+                field.isdigit() for field in fields[1:]
+            ):
+                commit = fields[0].decode("ascii")
+                counts[commit] = counts.get(commit, 0) + int(fields[3])
+        if sum(counts.values()) != len(source.lines):
+            raise GitReadError("incomplete_blame")
+        return counts
+
+    def read_diff(self, commit: str, paths: tuple[str, ...], *, include_empty: bool = False) -> DiffExcerpt | None:
         if (not paths or not all(_valid_source_path(path) for path in paths)
                 or not _OBJECT_ID.fullmatch(commit.encode("utf-8"))):
             return None
@@ -264,34 +322,72 @@ class Snapshot:
         after = _tree_entries(self.path, commit, requested, self.limits)
         before = _tree_entries(self.path, parent, requested, self.limits) if parent else {}
         selected = []
+        omissions = {}
         remaining = self.limits.max_command_bytes
         for path in requested:
             old, new = before.get(path), after.get(path)
             if old == new:
+                omissions[path] = "unchanged" if old else "missing_path"
                 continue
             versions = tuple(entry for entry in (old, new) if entry is not None)
-            if any(entry.mode not in _FILE_MODES or entry.size is None
-                   or entry.size > self.limits.max_blob_bytes for entry in versions):
+            if any(entry.mode not in _FILE_MODES or entry.size is None for entry in versions):
+                omissions[path] = "non_source"
+                continue
+            if any(entry.size > self.limits.max_blob_bytes for entry in versions):
+                omissions[path] = "blob_limit"
                 continue
             total = sum(entry.size for entry in versions if entry.size is not None)
             if total <= remaining:
                 selected.append(path)
                 remaining -= total
+            else:
+                omissions[path] = "input_limit"
         if not selected:
-            return None
+            return DiffExcerpt(self.repo, commit, (), "", tuple(sorted(omissions.items()))) if include_empty else None
+
+        try:
+            text = self._diff_text(commit, parent, tuple(selected), self.limits.max_diff_bytes)
+        except GitReadError:
+            if len(selected) == 1 and not include_empty:
+                raise
+        else:
+            if text is not None:
+                return DiffExcerpt(self.repo, commit, tuple(selected), text, tuple(sorted(omissions.items())))
+
+        # A combined patch can exceed the output limit even when its input
+        # blobs fit. Retain complete readable patches within the same cap.
+        retained = []
+        parts = []
+        remaining = self.limits.max_diff_bytes
+        for path in selected:
+            try:
+                part = self._diff_text(commit, parent, (path,), remaining) if remaining else None
+            except GitReadError as error:
+                omissions[path] = error.reason
+                continue
+            if part is None:
+                omissions[path] = "unreadable_patch" if remaining else "output_limit"
+                continue
+            retained.append(path)
+            parts.append(part)
+            remaining -= len(part.encode("utf-8"))
+        if retained or include_empty:
+            return DiffExcerpt(self.repo, commit, tuple(retained), "".join(parts), tuple(sorted(omissions.items())))
+        return None
+
+    def _diff_text(self, commit: str, parent: str | None, paths: tuple[str, ...], cap: int) -> str | None:
         revision_args = ("diff", parent, commit) if parent else ("show", "--root", "--format=", commit)
         diff = _run_git(self.path, (
             *revision_args, "--no-notes", "--no-show-signature", "--diff-algorithm=myers",
             "--no-indent-heuristic", "--unified=3", "--full-index", "--text", "--src-prefix=a/",
-            "--dst-prefix=b/", "--inter-hunk-context=0", f"-O{os.devnull}", *_DIFF_OPTIONS, "--", *selected,
-        ), self.limits, max_bytes=self.limits.max_diff_bytes, attributes_commit=commit)
+            "--dst-prefix=b/", "--inter-hunk-context=0", f"-O{os.devnull}", *_DIFF_OPTIONS, "--", *paths,
+        ), self.limits, max_bytes=cap, attributes_commit=commit)
         if not diff or b"\0" in diff:
             return None
         try:
-            text = diff.decode("utf-8")
+            return diff.decode("utf-8")
         except UnicodeDecodeError:
             return None
-        return DiffExcerpt(self.repo, commit, tuple(selected), text)
 
 
 def open_snapshot(repo_name: str, path: Path, *, limits: GitLimits = GitLimits()) -> Snapshot:

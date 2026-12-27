@@ -16,4 +16,10 @@ Commit `3fc0213` introduced the cache in `app.py`. Commit `ccfd2fa` removed it. 
 
 Each `evidence_options` entry is an alternative group. Every source in a group must be covered for that evidence path to qualify. Question wording may vary if it tests the same fact. Bind answer quotes to the recorded turn and verify that the actual question warrants the expected answer before using a scripted case. The held-back repository family has its own evaluation pass.
 
-These fixtures define expected outcomes for the future transfer driver. The current Campus Eats oracle and runner cover the existing refund behavior. [Implementation plan](../../doc/AI_INTERVIEWER_PREPARATION_IMPLEMENTATION_PLAN.md)
+Run the public development checkpoint from the repository root with a fresh output directory.
+
+```bash
+python3 -m tests.preparation_cases.run_transfer --kit vendor/starter-kit --out runs/preparation-transfer
+```
+
+The driver runs the four Parcel Tracker cases and a synthetic budget and run-failure variant through the official harness. Each case runs twice through both class and JSON Lines connections. It verifies the pinned source anchors, binds the answer to the actual question, and checks semantic evidence coverage. The unrelated-citation control must pass the official harness's pointer check and fail the transfer verifier's relevance check. The Campus Eats oracle covers refunds separately. [Implementation plan](../../doc/AI_INTERVIEWER_PREPARATION_IMPLEMENTATION_PLAN.md)

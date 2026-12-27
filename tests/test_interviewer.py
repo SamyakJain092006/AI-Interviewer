@@ -42,7 +42,11 @@ class SliceTests(unittest.TestCase):
                 )
                 self.session.asked(interviewer.DUPLICATE_QUESTION)
                 feedback = self.session.record(self.answer)
-                self.assertEqual(feedback["evidence"], [])
+                # The reply cites what was asked about and said, never the rejected proposal.
+                self.assertEqual(feedback["evidence"], [
+                    self.source.evidence(), {"type": "answer", "turn": 1, "quote": self.answer[:200].rstrip()}])
+                notes = self.session.notes()
+                self.assertEqual((notes["verified"], notes["contradicted"]), ([], []))
                 self.assertIsNone(self.session.report()["skills"]["understanding"]["level"])
                 self.session.turns.clear()
 
@@ -78,11 +82,20 @@ class SliceTests(unittest.TestCase):
             file.write_text("working tree only\n", encoding="utf-8")
             facts = interviewer.refund_sources({"path": raw, "name": "example"})
             self.assertEqual((facts["duplicate"].first, facts["duplicate"].last), (1, 7))
+            # The model check sees the committed lines, never the working tree.
+            self.assertIn("order.setPaidPaise(0);", facts["duplicate"].text)
+            self.assertNotIn("working tree only", facts["duplicate"].text)
+            self.assertEqual(facts["duplicate"], interviewer.Source("duplicate", "example", 1, 7))
 
     def test_job_requirements_keep_wrapped_text_and_priority(self):
         self.assertEqual(interviewer.requirements(
             "## Requirements\nMust have:\n- Java and\n  exceptions.\nNice to have:\n- SQL.\n"
         ), {"Java and exceptions.": "must", "SQL.": "nice"})
+
+    def test_plain_benefits_heading_ends_the_requirement_section(self):
+        self.assertEqual(interviewer.requirements(
+            "Must-have\n- Java\nBenefits\n- Free meals\n"
+        ), {"Java": "must"})
 
     def test_rank_uses_a_fresh_instance_and_is_permutation_invariant(self):
         with tempfile.TemporaryDirectory() as raw:

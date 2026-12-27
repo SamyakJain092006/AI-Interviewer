@@ -1,0 +1,45 @@
+{
+  "notes_after_each_turn": true,
+  "turns": [
+    {
+      "question": null,
+      "answer": "I wrote that part myself. It reads the input, processes it step by step and writes the result."
+    },
+    {
+      "question": null,
+      "answer": "I am not completely sure, but I think it was done that way to keep the code simple."
+    },
+    {
+      "question": null,
+      "answer": "Yes, I tested it by running it locally and checking the output by hand."
+    },
+    {
+      "question": null,
+      "answer": "That part was the hardest. I rewrote it a couple of times until it worked."
+    },
+    {
+      "question": null,
+      "answer": "It handles errors by checking the values first and skipping the bad ones."
+    },
+    {
+      "question": null,
+      "answer": "I chose that library because I had used it before and it was easy to set up."
+    },
+    {
+      "question": null,
+      "answer": "If the input got much larger I would probably need to change how the data is stored."
+    },
+    {
+      "question": null,
+      "answer": "I did most of the work alone, with some help from tutorials."
+    },
+    {
+      "question": null,
+      "answer": "The main function calls the helpers in order and then prints a summary."
+    },
+    {
+      "question": null,
+      "answer": "I would add more tests and clean up the structure if I had more time."
+    }
+  ]
+}

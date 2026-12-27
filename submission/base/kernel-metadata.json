@@ -1,0 +1,19 @@
+{
+  "id": "samyakjain092006/ai-interviewer-claimworker-granite",
+  "title": "ai-interviewer-claimworker-granite",
+  "code_file": "notebook.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": false,
+  "dataset_sources": [
+    "samyakjain092006/ai-interviewer-m1-code-10/1"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [
+    "samyakjain092006/ai-interviewer-m1-fetch-runtime-fixed/1",
+    "samyakjain092006/ai-interviewer-m1-fetch-wb-3/1"
+  ]
+}

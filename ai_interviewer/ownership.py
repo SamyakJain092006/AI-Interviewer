@@ -1,0 +1,329 @@
+"""Derive scoped attribution signals from the pinned repository and résumé."""
+
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import PurePosixPath
+import re
+from time import monotonic
+import unicodedata
+from urllib.parse import unquote, urlsplit
+
+from .general_questions import FUNCTION_SUFFIXES, peripheral
+from .repository import GitReadError
+
+BLAME_SECONDS = 30.0
+BLAME_FILES = 200
+HUNK_SECONDS = 10.0
+MIN_HISTORY = 3
+MIN_UPDATES = 2
+MAJORITY = 0.60
+MIN_SCOPED_LINES = 1
+BULK_LINES = 200
+BULK_SHARE = 0.80
+PATCH_ATTEMPTS = 8
+_SCOPE = re.compile(r"(?:I\s+)?(?:contributed to|worked on)\s+(?:the\s+)?([\w./-]+)(?:\s+module\.?)?", re.I)
+_MATERIAL = re.compile(r"\b(?:built|authored|wrote|made|designed|implemented|developed|created|"
+                       r"contributed|added|packaged|fixed|owned|worked on)\b", re.I)
+_EMAIL = re.compile(r"[\w.!#$%&'*+/=?^\x60{|}~-]+@[\w.-]+\.[a-z]{2,}", re.I)
+_NO_REPLY = re.compile(r"(?:\d+\+)?([\w.-]+)@users\.noreply\.github\.com", re.I)
+_PROFILE = re.compile(r"(?:https?://)?(?:[\w-]+\.)+[a-z]+/([\w.-]+)(?=[\s)>|]|$)", re.I)
+# The whole project, never one part of it: "I didn't write this project", not "I didn't write this test".
+# Pronouns count only when the question itself was about who built the project.
+_END = r"(?: myself| at all)?(?=\s*(?:[.,;!?]|$|because\b|but\b|and\b|from\b|off\b|for me\b))"
+_NAMED = r"(?:any of |most of |all of )?(?:any|this|the|that|the whole|the entire) (?:project|repo|repository|code|codebase|app)"
+_DENIED = (r"\bI (?:did not|didn.t|never|have not|haven.t) (?:actually |really |personally )?"
+           r"(?:(?:contributed?|commit(?:ted)?) (?:any code )?to|work(?:ed)? on|wr[io]te|written|buil[dt]|"
+           r"created?|code|develop(?:ed)?|author(?:ed)?) ")
+_OTHER = (r"\b(?:my (?:friend|teammate|classmate|senior|brother|sister|colleague|roommate|partner)|someone else|"
+          r"somebody else)(?: actually| really)? (?:wrote|built|made|created|coded|developed) ")
+_COPIED = r"\bI (?:just |only |simply )?(?:copied|cloned|forked|downloaded|took) "
+_ADMISSION = re.compile(f"(?:{_DENIED}|{_OTHER}|{_COPIED}){_NAMED}{_END}", re.I)
+_ADMISSION_PRONOUN = re.compile(f"(?:{_DENIED}|{_OTHER})(?:any of |most of |all of )?(?:it|this|that){_END}", re.I)
+_UNREAL = re.compile(r"\b(?:if|suppose|would|not true|never said|people say|someone might)\b", re.I)
+
+
+def _identity_key(text):
+    return "".join(char for char in unicodedata.normalize("NFKC", text).casefold() if char.isalnum())
+
+
+def _date(entry):
+    try:
+        return datetime.fromtimestamp(entry.author_time, timezone.utc).date().isoformat()
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def is_code(path):
+    file = PurePosixPath(path.casefold())
+    return (file.suffix in FUNCTION_SUFFIXES | {".sql", ".css", ".html", ".sh", ".kt", ".rb"}
+            and not {"vendor", "node_modules", "third_party", "dist", "generated"}.intersection(file.parts)
+            and not re.search(r"[\x00-\x1f\x7f]", path))
+
+
+@dataclass(frozen=True)
+class CommitHunk:
+    repo: str
+    commit: str
+    path: str
+    text: str
+    changed: tuple[str, ...]
+    date: str = ""
+
+    def questions(self):
+        """Ask for the version that the current code no longer shows, or for the reason code was added."""
+        path = " ".join(self.path.split())
+        near = re.match(r"@@[^@\n]*@@[^\n]*?([A-Za-z_][\w:]*)\s*\(", self.text)
+        place = f"{path}, near {near[1]}" if near and near[1] not in {"if", "for", "while", "switch"} else path
+        dated = f"On {self.date}, in commit {self.commit[:8]}," if self.date else f"In commit {self.commit[:8]},"
+        follow = f"In that change to {path} ({self.commit[:8]}), what does the new code do for one specific input or state?"
+        if re.search(r"(?m)^-.*\w", self.text) and re.search(r"(?m)^\+.*\w", self.text):
+            return f"{dated} you changed {place}. What did that code do before, and why did you change it?", follow
+        if re.search(r"(?m)^\+.*\w", self.text):
+            return f"{dated} you added code to {place}. What does it do, and what was missing without it?", follow
+        return f"{dated} you removed code from {place}. What did it do, and why was it no longer needed?", follow
+
+    def evidence(self):
+        return {"type": "commit", "repo": self.repo, "commit": self.commit}
+
+    def pointer(self):
+        location = f"{self.repo}/{self.path}" if self.path else self.repo
+        return f"{location} at {self.commit[:8]}"
+
+
+@dataclass(frozen=True)
+class Ownership:
+    repo: str
+    commits: tuple
+    matched: tuple
+    updates: tuple
+    line_counts: dict
+    scoped_path: str | None
+    scoped_updates: tuple
+    hunk: CommitHunk | None
+    identity_known: bool
+    material: bool
+    complete_history: bool
+    complete_blame: bool
+    omissions: tuple
+    bulk: bool
+    scoped_lines: int = 0
+    scoped_total: int = 0
+    scope_claimed: bool = False
+    patch_attempts: int = 0
+    scope_quote: str = ""
+    material_quote: str = ""
+
+    @property
+    def commit_share(self):
+        return len(self.matched) / len(self.commits) if self.commits else None
+
+    @property
+    def lines(self):
+        return sum(self.line_counts.values())
+
+    @property
+    def matched_lines(self):
+        return sum(self.line_counts.get(entry.commit, 0) for entry in self.matched)
+
+    @property
+    def line_share(self):
+        return self.matched_lines / self.lines if self.lines else None
+
+    def metrics(self):
+        def dates(entries):
+            return [_date(entry) for entry in sorted(entries, key=lambda item: (item.author_time, item.commit))]
+
+        all_dates = dates(self.commits)
+        candidate_dates = dates(self.matched)
+        return {
+            "commit_share": self.commit_share, "candidate_commits": len(self.matched), "commits": len(self.commits),
+            "line_share": self.line_share, "candidate_lines": self.matched_lines, "lines": self.lines,
+            "first_commit_date": all_dates[0] if all_dates else None,
+            "last_commit_date": all_dates[-1] if all_dates else None,
+            "candidate_first_commit_date": candidate_dates[0] if candidate_dates else None,
+            "candidate_last_commit_date": candidate_dates[-1] if candidate_dates else None,
+            "history_complete": self.complete_history, "blame_complete": self.complete_blame,
+            "blame_omissions": list(self.omissions), "claimed_path": self.scoped_path,
+            "scope": "explicit component" if self.scope_claimed else "project-wide",
+            "weak_import": self.bulk,
+        }
+
+    def commit_evidence(self, entries):
+        return [{"type": "commit", "repo": self.repo, "commit": entry.commit} for entry in entries]
+
+    def negative_history(self):
+        return (self.material and self.identity_known and self.complete_history and self.complete_blame
+                and len(self.commits) >= MIN_HISTORY and not self.bulk
+                and self.commit_share == self.line_share == 0)
+
+    def assess(self, corroborated, admissions):
+        dominant = (not self.scope_claimed and self.commit_share is not None and self.line_share is not None
+                    and self.commit_share >= MAJORITY and self.line_share >= MAJORITY
+                    and len(self.updates) >= MIN_UPDATES)
+        scoped = (self.scoped_path is not None and self.scoped_lines >= MIN_SCOPED_LINES
+                  and len(self.scoped_updates) >= MIN_UPDATES)
+        eligible = (self.complete_history and not self.bulk
+                    and len(self.commits) >= MIN_HISTORY and corroborated)
+        if eligible and (scoped or (dominant and self.complete_blame)):
+            evidence = self.commit_evidence(self.scoped_updates[:MIN_UPDATES] if scoped else self.updates[:MIN_UPDATES])
+            if scoped:
+                evidence.append({"type": "resume", "quote": self.scope_quote})
+            return "Author", evidence
+        if self.negative_history() and admissions:
+            return "Not Author", [*self.commit_evidence(self.commits[:MIN_HISTORY]),
+                                  {"type": "resume", "quote": self.material_quote}]
+        return "Inconclusive", []
+
+    def audit(self):
+        def ratio(value):
+            return "unavailable" if value is None else value
+
+        return (
+            ("Identity matching", len(self.matched), "Exact résumé email, unambiguous normalized full name, "
+             "or exact repository alias corroborated by résumé profile/email", "Commit author fields matched"),
+            ("Commit share", ratio(self.commit_share), MAJORITY, "Project-wide threshold"),
+            ("Surviving line share", ratio(self.line_share), MAJORITY, "Project-wide threshold on inspected code"),
+            ("Claimed component surviving lines", self.scoped_lines if self.scoped_total else "unavailable",
+             MIN_SCOPED_LINES, "Corroborates participation in the explicitly named file"),
+            ("History size", len(self.commits), MIN_HISTORY, "Minimum project history for a verdict"),
+            ("Candidate source updates", len(self.scoped_updates if self.scope_claimed else self.updates), MIN_UPDATES,
+             "Minimum non-root, non-merge source updates for positive attribution"),
+            ("Surviving lines from largest commit",
+             max(self.line_counts.values(), default=0),
+             BULK_LINES, "Absolute bulk import cutoff"),
+            ("Share of surviving lines from largest commit",
+             ratio(max(self.line_counts.values(), default=0) / self.lines if self.lines else None),
+             BULK_SHARE, "Relative bulk import cutoff; both import cutoffs must be met"),
+            ("Blame coverage", f"{self.lines} lines; {len(self.omissions)} omissions",
+             f"{BLAME_FILES} files, {BLAME_SECONDS:g}s", "Unscanned or unknown attribution cannot decide a project-wide verdict"),
+            ("Historical diff search", self.patch_attempts, PATCH_ATTEMPTS, "Maximum candidate file diffs inspected"),
+            ("Negative history threshold", f"{ratio(self.commit_share)} commit / {ratio(self.line_share)} line share",
+             "Both shares at 0 with complete history and blame, plus explicit admission and clarification",
+             "History alone leaves attribution inconclusive"),
+        )
+
+
+def _find_hunk(snapshot, entries, scope):
+    paths = [(entry, path) for entry in entries for path in sorted(entry.changed_paths)
+             if is_code(path) and (scope is None or scope == path)]
+    # Check the newest non-root source updates first. Prefer before/after code over bulk additions.
+    paths.sort(key=lambda item: (not item[0].parents, peripheral(item[1])[0]))
+    fallback = None
+    attempted = 0
+    deadline = monotonic() + HUNK_SECONDS
+    for entry, path in paths[:PATCH_ATTEMPTS]:
+        if monotonic() >= deadline:
+            break
+        attempted += 1
+        try:
+            patch = snapshot.read_diff(entry.commit, (path,))
+        except GitReadError:
+            continue
+        if patch is None:
+            continue
+        for block in re.split(r"(?m)(?=^@@ )", patch.text)[1:]:
+            changed = tuple(line[1:].strip() for line in block.split("\n")[1:]
+                            if line[:1] in {"+", "-"} and re.search(r"[A-Za-z_]\w*", line[1:])
+                            and not line[1:].lstrip().startswith(("#", "//", "*")))
+            if not changed:
+                continue
+            hunk = CommitHunk(snapshot.repo, entry.commit, path, block, changed, _date(entry) or "")
+            if re.search(r"(?m)^-[^-]", block) and re.search(r"(?m)^\+[^+]", block):
+                return hunk, attempted
+            fallback = fallback or hunk
+    return fallback, attempted
+
+
+def _plain_name(text):
+    """Drop pronouns, titles and degrees, which say nothing about who made a commit."""
+    text = re.sub(r"\([^)]*\)|\b(?:she|he|they)\s*/\s*(?:her|him|them)(?:\s*/\s*\w+)?\b", " ", text, flags=re.I)
+    text = re.sub(r"^\s*(?:mr|mrs|ms|miss|mx|dr|shri|smt|kumari)\.?\s+", "", text, flags=re.I)
+    return " ".join(text.split(",", 1)[0].split())
+
+
+def inspect_ownership(repository, resume_text, url, claims):
+    snapshot = repository.snapshot
+    complete_history = repository.history.complete
+    try:
+        commits = snapshot.with_authors(repository.history.commits)
+    except GitReadError:
+        commits = repository.history.commits
+        complete_history = False
+    header = "\n".join(line for line in resume_text.splitlines() if line.strip()).split("\n")[:2]
+    name = _plain_name(re.sub(r"^\s*#+\s*", "", header[0]).split("|", 1)[0]) if header else ""
+    name_key = _identity_key(name) if re.fullmatch(r"[^@|:/]+", name) and len(name.split()) >= 2 else ""
+    contact = " ".join(header)
+    emails = {item.casefold() for item in _EMAIL.findall(contact)}
+    aliases = {_identity_key(item) for item in _PROFILE.findall(contact)}
+    aliases.update(_identity_key(email.split("@", 1)[0]) for email in emails)
+    try:
+        parts = urlsplit(url).path.strip("/").split("/")
+        owner = _identity_key(unquote(parts[-2])) if len(parts) >= 2 else ""
+    except ValueError:
+        owner = ""
+    aliases = {owner} if owner and owner in aliases else set()
+    named_emails = {entry.author_email.casefold() for entry in commits
+                    if name_key and _identity_key(entry.author_name) == name_key}
+
+    def matches(entry):
+        email = entry.author_email.strip().casefold()
+        no_reply = _NO_REPLY.fullmatch(email)
+        return (email in emails or (name_key and len(named_emails) == 1 and
+                                    _identity_key(entry.author_name) == name_key)
+                or (no_reply and _identity_key(no_reply.group(1)) in aliases)
+                or (_identity_key(entry.author_name) in aliases and (not email or no_reply)))
+
+    matched = tuple(entry for entry in commits if matches(entry))
+    updates = tuple(entry for entry in matched if len(entry.parents) == 1 and any(map(is_code, entry.changed_paths)))
+    scope = _SCOPE.fullmatch(claims[0].text) if len(claims) == 1 else None
+    sources = [source for source in repository.sources if is_code(source.path)]
+    token = scope.group(1).rstrip(".").casefold() if scope else None
+    scoped = [source.path for source in sources if token in {source.path.casefold(), PurePosixPath(source.path).stem.casefold()}]
+    scoped_path = scoped[0] if len(scoped) == 1 else None
+    scoped_updates = tuple(entry for entry in updates if scoped_path in entry.changed_paths)
+    omissions = [path for path in repository.coverage.get("omitted_sources", {}) if is_code(path)]
+    if repository.coverage.get("tree_limit"):
+        omissions.append("tree listing incomplete")
+    identities = {entry.commit for entry in commits}
+    candidate_ids = {entry.commit for entry in matched}
+    counts = Counter()
+    scoped_lines = scoped_total = 0
+    deadline = monotonic() + BLAME_SECONDS
+    for index, source in enumerate(sources):
+        if not source.lines:
+            continue
+        remaining = deadline - monotonic()
+        if index >= BLAME_FILES or remaining <= 0:
+            omissions.append(source.path)
+            continue
+        try:
+            blame = snapshot.blame_counts(source, timeout=remaining)
+        except GitReadError:
+            omissions.append(source.path)
+            continue
+        counts.update(blame)
+        if blame.keys() - identities:
+            omissions.append(source.path)
+            continue
+        if source.path == scoped_path:
+            scoped_lines = sum(blame.get(commit, 0) for commit in candidate_ids)
+            scoped_total = sum(blame.values())
+    largest = max(counts.values(), default=0)
+    total = sum(counts.values())
+    bulk = len(commits) == 1 or (largest >= BULK_LINES and largest >= BULK_SHARE * total)
+    hunk, attempted = _find_hunk(snapshot, matched, scoped_path)
+    material_quote = next((claim.quote for claim in claims if _MATERIAL.search(claim.text)), "")
+    return Ownership(snapshot.repo, commits, matched, updates, dict(counts), scoped_path,
+                     scoped_updates, hunk, bool(name_key or emails or aliases),
+                     bool(material_quote),
+                     complete_history, bool(total) and not omissions,
+                     tuple(sorted(set(omissions))), bulk, scoped_lines, scoped_total, bool(scope), attempted,
+                     claims[0].quote if scope else "", material_quote)
+
+
+def explicit_admission(answer, *, about_authorship=True):
+    """A first-person statement, in one sentence, that the candidate did not write the project."""
+    patterns = (_ADMISSION, _ADMISSION_PRONOUN) if about_authorship else (_ADMISSION,)
+    return any(not _UNREAL.search(sentence) and any(pattern.search(sentence) for pattern in patterns)
+               for sentence in re.split(r"(?<=[.!?])\s+", " ".join(answer.split())))

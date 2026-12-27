@@ -1,12 +1,30 @@
-"""Offline interview adapter for the first evidence-backed refund slice."""
+"""Offline interview adapter with bounded preparation and reviewed probes."""
 
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from itertools import zip_longest
 import json
+from math import log
+import os
 from pathlib import Path
 import re
-import subprocess
 import sys
+
+
+# The starter kit also imports this file directly from outside the project.
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from ai_interviewer.general_questions import (enclosing_function, function_pool, select_functions,
+                                              weak_name)
+from ai_interviewer.assessment import (LANGUAGES, adaptation_questions, claim_terms_grounded, design_choice, names,
+                                       requirement_links)
+from ai_interviewer.ownership import CommitHunk, explicit_admission
+from ai_interviewer.preparation import prepare, requirements, timeline
+from ai_interviewer.repository import GitReadError, open_snapshot
+from ai_interviewer.retrieval import SourceExcerpt
+from ai_interviewer.status_probe import StatusProbe
 
 
 REFUND_PATH = "src/campuseats/payment/PaymentService.java"
@@ -16,71 +34,44 @@ QUESTION_LIMIT = 10
 QUESTIONS = {"duplicate": DUPLICATE_QUESTION, "status": STATUS_QUESTION}
 
 
+# Words that carry the shape of a question and not its subject.
+_QUESTION_WORDS = frozenset("""a about after all an and any are as at be been before but by can check could describe did do does
+each every exactly explain for from give happen happens has have how i if in inside into is it its js java just know like
+lib line lines list lists look make me mean mind of on one or out over part please produce project py return role run say
+shall show src step tell that the their them then there they thing this through to under us use used uses using walk want
+was we were what when where which while who why will with work works would you your
+already another ask asked between enough first get gets getting go goes going got keep kept more new next pick picks same say
+second than three two whose without""".split())
+_ABOUT_AUTHORSHIP = re.compile(
+    r"\byour (?:own |personal |exact |actual )?(?:role|contributions?|part|share)\b|\bwho (?:wrote|built|made|implemented)\b"
+    r"|\bhow much of\b.{0,60}\byou\b|\bwhich parts?\b.{0,60}\byou (?:\w+ )?(?:write|wrote|build|built|made|make)\b"
+    r"|^\W*(?:so,? )?did you (?:personally |really |actually )?(?:write|build|make|code|implement)\b(?!.*\btests?\b)", re.I)
+
+
+def _stems(text):
+    """Split paths and identifiers into rough word stems: `clean_note`, `cleanNote` and "clean notes" agree."""
+    words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+|[^\W\d_a-zA-Z]+", text)
+    return Counter(word[:5] if len(word) > 5 else word.removesuffix("s") if len(word) > 3 else word
+                   for word in map(str.casefold, words) if word not in _QUESTION_WORDS)
+
+
+def _short_requirement(requirement):
+    """Name a job requirement in a few words, for use inside a question."""
+    heading = re.split(r":|\s+(?:such as|including|for example|e\.g\.)\s|[,;(]", requirement, maxsplit=1)[0].strip(" .")
+    heading = re.sub(r"^(?:some )?(?:basic )?(?:experience|familiarity|knowledge) (?:with|of|in) ", "", heading, flags=re.I)
+    return heading if len(heading) <= 70 else heading[:70].rsplit(" ", 1)[0]
+
+
 def read(path):
     return Path(path).read_text(encoding="utf-8")
 
 
-def requirements(job):
-    """The starter fixtures express their concrete job requirements as bullets."""
-    priority = "must"
-    entries = []
-    for raw in job.splitlines():
-        line = raw.strip()
-        if re.match(r"(?:#+\s*)?(?:about|how to apply)\b", line, re.I):
-            priority = None
-        elif re.match(r"(?:#+\s*)?(?:requirements|must have)\b", line, re.I):
-            priority = "must"
-        elif re.match(r"(?:#+\s*)?nice to have\b", line, re.I):
-            priority = "nice"
-        elif priority is not None and line.startswith(("- ", "* ")):
-            entries.append((line[2:].strip(), priority))
-        elif line and raw.startswith(("  ", "\t")) and priority is not None and entries:
-            previous, previous_priority = entries.pop()
-            entries.append((f"{previous} {line}", previous_priority))
-    items = {}
-    for name, priority in entries:
-        items.setdefault(name, priority)
-    return items
+def _unique_evidence(evidence):
+    return list({tuple(item.items()): item for item in evidence}.values())
 
 
-def project_entries(resume, repos):
-    by_url = {repo["url"]: repo["name"] for repo in repos}
-    used = set()
-    entries = []
-    active = False
-    project = None
-    for raw in resume.splitlines():
-        line = raw.strip()
-        if line.upper() == "PROJECTS":
-            active = True
-            continue
-        if not active or not line:
-            continue
-        if line.isupper() and line.replace(" ", "").isalpha():
-            break
-        if line.startswith(("https://", "http://")) and project is not None:
-            repo = by_url.get(line)
-            if repo is not None and repo not in used:
-                project["repo"] = repo
-                used.add(repo)
-        elif line.startswith("- ") and project is not None:
-            project["claims"].append({"claim": line[2:], "status": "unverifiable",
-                                      "evidence": [{"type": "resume", "quote": line}]})
-        else:
-            project = {"name": line.split(" - ", 1)[0], "repo": None, "claims": []}
-            entries.append(project)
-
-    entries.extend({"name": repo["name"], "repo": repo["name"], "claims": []}
-                   for repo in repos if repo["name"] not in used)
-    occupied = set()
-    for project in entries:
-        base = project["name"]
-        suffix = 2
-        while project["name"] in occupied:
-            project["name"] = f"{base} ({suffix})"
-            suffix += 1
-        occupied.add(project["name"])
-    return entries
+def _heuristic(name, raw, threshold, verdict, source):
+    return {"name": name, "raw_value": raw, "threshold": threshold, "verdict": verdict, "source": source}
 
 
 @dataclass(frozen=True)
@@ -89,6 +80,8 @@ class Source:
     repo: str
     first: int
     last: int
+    # The committed lines first..last, for the opt-in model check. Not part of identity.
+    text: str = field(default="", compare=False, repr=False)
 
     def evidence(self):
         return {"type": "code", "repo": self.repo, "path": REFUND_PATH,
@@ -98,14 +91,16 @@ class Source:
         return f"{self.repo}/PaymentService.java lines {self.first} to {self.last}"
 
 
-def refund_sources(repo):
+def refund_sources(repo, *, snapshot=None):
     try:
-        source = subprocess.run(
-            ["git", "-C", repo["path"], "show", f"refs/heads/main:{REFUND_PATH}"],
-            check=True, capture_output=True, text=True, encoding="utf-8", timeout=5
-        ).stdout
-    except (OSError, subprocess.SubprocessError, UnicodeError):
+        if snapshot is None:
+            snapshot = open_snapshot(repo["name"], Path(repo["path"]))
+        committed = snapshot.read_source(REFUND_PATH)
+    except GitReadError:
         return {}
+    if committed is None:
+        return {}
+    source = committed.text
     # Only enable the reviewed probe when the committed method has the expected
     # flow. Match the guards and update together, then derive citation lines.
     pattern = (
@@ -118,8 +113,9 @@ def refund_sources(repo):
     match = re.search(pattern, source)
     if match is None:
         return {}
-    return {key: Source(key, repo["name"], source.count("\n", 0, match.start()) + 1,
-                        source.count("\n", 0, match.end()) + 1) for key in QUESTIONS}
+    first, last = source.count("\n", 0, match.start()) + 1, source.count("\n", 0, match.end()) + 1
+    lines = "\n".join(source.splitlines()[first - 1:last])
+    return {key: Source(key, repo["name"], first, last, lines) for key in QUESTIONS}
 
 
 @dataclass(frozen=True)
@@ -128,7 +124,10 @@ class Request:
     criterion: str
     question: str
     answer: str
-    source: Source
+    source: Source | SourceExcerpt | CommitHunk
+    probe: StatusProbe | None = None
+    # What a good answer has to do: how, what, change, why or adapt.
+    purpose: str = "how"
 
 
 @dataclass(frozen=True)
@@ -136,7 +135,7 @@ class Proposal:
     turn: int
     criterion: str
     relation: str
-    source: Source
+    source: Source | SourceExcerpt | CommitHunk
     span: tuple
 
 
@@ -145,7 +144,12 @@ class RuleWorker:
 
     @staticmethod
     def propose(request):
+        if request.criterion and request.criterion.startswith("event_"):
+            return _status_proposal(request)
+        if request.criterion not in {"duplicate", "status"}:
+            return None
         answer = request.answer
+
         def find(pattern):
             return re.search(pattern, answer, re.I)
 
@@ -181,29 +185,181 @@ class RuleWorker:
                         (first, last + tail.end()))
 
 
+AREAS = ("understanding", "ownership", "design_reasoning", "job_fit")
+# Requirements about how someone works, not about a technology, are shown by the matching area.
+_AREA_REQUIREMENTS = (
+    (re.compile(r"\bdesign reasoning\b|\btrade-?offs?\b|\barchitecture\b|\bsystem design\b", re.I), "design_reasoning"),
+    (re.compile(r"\bversion control\b|\bgit\b", re.I), "ownership"),
+    (re.compile(r"^(?:programming|coding|software development|problem solving)\b", re.I), "understanding"),
+)
+_NO_ANSWER = re.compile(r"\W*(?:(?:sorry|um+|uh+|hmm+|well|honestly|actually)\W+)*(?:i\s+(?:really\s+|honestly\s+)?(?:do\s*n.?t|do not|"
+                        r"can\s*not|can.?t)\s+(?:know|remember|recall|say)|no idea|not sure|pass|skip|no answer)\b.{0,40}", re.I | re.S)
+NOT_CONFIRMED = "The cited code does not confirm this answer, so it is not counted for or against the candidate."
+NOT_CONFIRMED_BY_MATCH = ("The code that best matches this question does not confirm the answer, "
+                          "so it is not counted for or against the candidate.")
+NO_ANSWER = "No answer was given."
+NOT_ABOUT_CODE = ("This question does not point to code in the matched repositories. "
+                  "The answer is recorded and not judged.")
+OWN_ACCOUNT = ("The candidate's account of their contribution is recorded. "
+               "It changes no verdict unless the repository history agrees.")
+
+
+def _opening_quote(answer):
+    """A short verbatim part of the answer, to cite when nothing in it was judged."""
+    line = next((line.strip() for line in answer.splitlines() if line.strip()), "")
+    return line[:200].rstrip()
+
+
+_HYPOTHETICAL = re.compile(
+    r"\b(?:hypothetic\w*|in theory|suppos\w*|imagin\w*|assum\w*|"
+    r"in (?:another|a different|an alternative|an) implementation)\b", re.I
+)
+
+
+def _asserted_proposition(
+    answer: str, pattern: str, *, timestamp_tie: re.Pattern | None = None, require_tie: bool = False
+) -> re.Match | None:
+    for match in re.finditer(pattern, answer, re.I):
+        first = max(answer.rfind(mark, 0, match.start()) for mark in ".!?;\n") + 1
+        prefix = answer[first:match.start()]
+        suffix = re.match(r"[^.!?;\n]*", answer[match.end():]).group()
+        clause = prefix + match.group() + suffix
+        if re.search(r"\b(?:not|never|doesn.t|don.t|would|could|might|should)\b", prefix, re.I):
+            continue
+        if _HYPOTHETICAL.search(clause):
+            continue
+        if re.match(r"\s+(?:in order )?to\s+(?:ignore|discard|exclude|skip)\b", suffix, re.I):
+            continue
+        if timestamp_tie is not None:
+            conditional = re.search(r"\b(?:if|when|whenever|unless|provided|in case)\b", clause, re.I)
+            tied_here = timestamp_tie.search(clause)
+            if conditional and not tied_here:
+                continue
+            if require_tie and not tied_here:
+                previous_text = answer[:first].rstrip(".!?;\r\n ")
+                previous_clause = re.split(r"[.!?;\n]", previous_text)[-1]
+                if not timestamp_tie.search(previous_clause) or _HYPOTHETICAL.search(previous_clause):
+                    continue
+        return match
+    return None
+
+
+def _status_proposal(request: Request) -> Proposal | None:
+    probe = request.probe
+    if probe is None:
+        return None
+    answer = request.answer
+
+    time = re.escape(probe.time)
+    key = re.escape(probe.key)
+    choose = r"\b(?:uses?|takes?|selects?|chooses?|picks?|comes? from|is (?:derived|taken) from)\s+(?:the\s+)?"
+    key_term = rf"(?:event (?:row )?|row )?{key}\b"
+    timestamp = rf"(?:timestamps?|event times?|{time})"
+    timestamp_tie = re.compile(
+        rf"\b(?:same|equal|matching|identical)\s+{timestamp}\b|"
+        rf"\b{timestamp}\s+(?:(?:are|is)\s+)?(?:the\s+)?(?:same|equal|identical|match(?:es)?|ties?)\b"
+        r"(?![ -]?break)", re.I
+    )
+
+    def selected_key(direction):
+        choice = rf"(?:{direction})\s+{key_term}"
+        return _asserted_proposition(
+            answer, rf"{choose}(?:event\s+with\s+(?:the\s+)?)?{choice}|"
+                    rf"\b{choice}\s+(?:wins|breaks|determines|supplies|sets|sorts last|is (?:chosen|selected|used))\b",
+            timestamp_tie=timestamp_tie, require_tie=request.criterion == "event_status",
+        )
+
+    lower = selected_key("lowest|smallest|lower|smaller|earliest")
+    higher = selected_key("highest|largest|higher|larger|greater|greatest|bigger|biggest")
+    recent = rf"(?:latest|most recent|newest|highest)\s+(?:tracking\s+)?(?:event|timestamp|{time})\b"
+    latest = _asserted_proposition(
+        answer, rf"{choose}(?:event\s+with\s+(?:the\s+)?)?{recent}|"
+                rf"\b{recent}\s+(?:determines|supplies|sets|is (?:chosen|selected|used))\b"
+    )
+    denied = _asserted_proposition(
+        answer, r"\b(?:(?:(?:there (?:is|was)|has|uses|applies|implements)\s+no|"
+                r"(?:does\s+not|doesn.t)\s+(?:have|use|apply)\s+(?:a|any))\s+tie[ -]?break(?:er|ing)|"
+                r"tie[ -]?break(?:er|ing)\s+is\s+(?:absent|missing|unused|disabled))\b"
+    )
+    relation = "supported"
+    if request.criterion == "event_fields":
+        selected = [_asserted_proposition(answer, rf"\b{re.escape(field)}\b") for field in probe.fields]
+        if not selected or not all(selected):
+            return None
+        matches = selected
+    elif (lower or denied) and higher:
+        return None
+    elif lower or denied:
+        relation, matches = "contradicted", [lower or denied]
+    elif request.criterion == "event_tie" and higher:
+        matches = [higher]
+    elif request.criterion == "event_status" and latest:
+        matches = [latest, higher] if higher else [latest]
+        if not higher:
+            relation = "incomplete"
+    else:
+        return None
+    first = min(match.start() for match in matches)
+    last = max(match.end() for match in matches)
+    if relation == "incomplete":
+        first, last = len(answer) - len(answer.lstrip()), len(answer.rstrip())
+    elif request.criterion in {"event_status", "event_tie"}:
+        # Include the full sentences containing the identified propositions.
+        first = max(answer.rfind(boundary, 0, first) for boundary in ".!?\n") + 1
+        sentence_tail = re.match(r"[^.!?\n]*[.!?]?", answer[last:])
+        last += sentence_tail.end()
+    return Proposal(request.turn, request.criterion, relation, request.source, (first, last))
+
+
 @dataclass(frozen=True)
 class Finding:
     turn: int
     question: str
     criterion: str | None
     relation: str
-    source: Source | None = None
+    source: Source | SourceExcerpt | CommitHunk | None = None
     quote: str = ""
+    # False for a model-only "supported" verdict until a linked follow-up answer is also
+    # supported (Test 2 and Test 2b, 2026-12-25: the M1 finalists accept most wrong answers).
+    confirmed: bool = True
+    function_name: str = ""
+    linked_turn: int | None = None
+    # Why an unresolved answer was not judged further.
+    note: str = ""
 
     def evidence(self):
-        if self.source is None:
-            return []
-        return [self.source.evidence(), {"type": "answer", "turn": self.turn, "quote": self.quote}]
+        code = [self.source.evidence()] if self.source is not None else []
+        return code + ([{"type": "answer", "turn": self.turn, "quote": self.quote}] if self.quote else [])
 
     def text(self):
-        if self.relation == "supported":
+        if self.relation == "unresolved":
+            compared = f" Compared with {self.source.pointer()}." if self.source is not None else ""
+            return f"Turn {self.turn}. {self.note or NOT_CONFIRMED}{compared}"
+        unresolved = NOT_CONFIRMED
+        if self.criterion and self.criterion.startswith("event_"):
+            result = {
+                "supported": "Supported by the committed query.",
+                "contradicted": "The answer conflicts with the committed query.",
+                "incomplete": "Incomplete explanation. The latest event determines the status. The timestamp tie remains unresolved.",
+                "unresolved": unresolved,
+            }[self.relation]
+        elif self.relation == "admission":
+            result = "The candidate explicitly denied contributing to this project."
+        elif self.function_name:
+            result = {
+                "supported": f"Explained {self.function_name} consistently with the committed code.",
+                "contradicted": f"The answer conflicts with {self.function_name} in the committed code.",
+            }.get(self.relation, unresolved)
+        elif self.relation == "supported":
             result = ("Explained why a second sequential refund returns false."
                       if self.criterion == "duplicate" else "Explained the cancellation status gate.")
         elif self.relation == "contradicted":
             result = "The answer conflicts with the refund behavior in the committed code."
         else:
-            result = "The answer provides no verified explanation of the question asked."
+            result = unresolved
         pointer = f" Evidence at {self.source.pointer()}." if self.source else ""
+        if not self.confirmed and self.relation != "admission":
+            result = "Unconfirmed model verdict: " + result
         return f"Turn {self.turn}. {result}{pointer}"
 
 
@@ -211,7 +367,10 @@ def accept(request, proposal):
     if not isinstance(proposal, Proposal):
         return None
     if (proposal.turn != request.turn or proposal.criterion != request.criterion
-            or proposal.source != request.source or proposal.relation not in {"supported", "contradicted"}):
+            or proposal.source != request.source
+            or proposal.relation not in {"supported", "contradicted", "incomplete"}):
+        return None
+    if proposal.relation == "incomplete" and request.criterion != "event_status":
         return None
     if not isinstance(proposal.span, tuple) or len(proposal.span) != 2:
         return None
@@ -235,42 +394,278 @@ class Interviewer:
     def start(self, resume, repos, job_description, build_results, mode):
         if mode not in {"copilot", "ai_only"}:
             raise ValueError("unsupported interview mode")
-        self.projects = project_entries(read(resume["text_path"]), repos)
-        self.requirements = requirements(read(job_description["path"]))
-        builds = {item["repo"]: item["status"] for item in build_results}
+        self.preparation = prepare(resume, repos, job_description, build_results)
+        self.requirements = self.preparation.requirements
+        self.projects = [project.brief for project in self.preparation.projects]
         self.sources = {}
-        for repo in repos:
-            self.sources = refund_sources(repo)
-            if self.sources:
+        self.questions = {}
+        self.probe = None
+        self.opening = None
+        for project in self.preparation.projects:
+            if project.repository is None:
+                continue
+            snapshot = project.repository.snapshot
+            if project.probe is not None:
+                self.probe = project.probe
+                self.questions = self.probe.questions(project.brief["name"])
+                self.sources = {"event_status": self.probe.latest, "event_tie": self.probe.latest}
+                if self.probe.selection is not None:
+                    self.sources["event_fields"] = self.probe.selection
+                self.opening = "event_status"
                 break
-        source = self.sources.get("duplicate")
+            self.sources = refund_sources({"name": snapshot.repo}, snapshot=snapshot)
+            if self.sources:
+                self.questions = dict(QUESTIONS)
+                self.opening = "duplicate"
+                source = self.sources[self.opening]
+                fact = "The refund method checks cancellation and clears the paid amount after credit."
+                project.brief["statements"].append({"text": fact, "evidence": [source.evidence()]})
+                break
+        self.code_functions = {}
+        self.code_follow_ups = {}
+        self.mode = mode
+        # The harder question after a good answer, and the easier one after no answer.
+        self.step_up = {}
+        self.step_down = {}
+        self.assessment_probes = {}
+        self.areas = dict.fromkeys(self.questions, "understanding")
+        self.suggested = None
+        self.replaced = set()
+        self._index_functions()
+        max_pairs = (QUESTION_LIMIT - len(self.questions)) // 2
+        functions = select_functions(self.preparation, max_pairs=max_pairs, reserved_questions=self.questions.values())
+        for index, function in enumerate(functions, 1):
+            primary, follow = f"code:{index}", f"code:{index}:follow"
+            self.questions[primary], self.questions[follow] = function.questions()
+            self.sources[primary] = self.sources[follow] = function.excerpt
+            self.code_functions[primary] = self.code_functions[follow] = function.name
+            self.code_follow_ups[primary] = follow
+            self.areas[primary] = self.areas[follow] = "understanding"
+        self.schedule = self._add_assessment_probes(functions)
+        self._add_purpose_questions()
+        if self.opening is None:
+            self.opening = next(iter(self.schedule), None)
         self.turns, self.pending, self.started = [], None, True
-        brief = []
-        for project in self.projects:
-            relevant = source is not None and source.repo == project["repo"]
-            fact = "The refund method checks cancellation and clears the paid amount after credit."
-            brief.append({
-                **project,
-                "overview": fact if relevant else "Project identified. Its behavior has not been assessed in this slice.",
-                "relevance": "Available for a Java control-flow probe." if relevant else "Job fit unassessed.",
-                "build_status": builds.get(project["repo"], "unknown"),
-                "statements": [{"text": fact, "evidence": [source.evidence()]}] if relevant else []
-            })
-        if source is not None:
-            brief.sort(key=lambda project: project["repo"] != source.repo)
-        self.projects = brief
-        plan = [{"area": "understanding", "focus": DUPLICATE_QUESTION}] if source else []
-        return {"summary": "Prepared the evidence-backed refund probe where the committed code supports it.",
-                "projects": brief, "plan": plan}
+        self.follow_up = None
+        self.awaiting = {}
+        plan_keys = dict.fromkeys(key for key in (self.opening, *self.schedule) if key is not None)
+        plan = [{"area": self.areas[key], "focus": self.questions[key]} for key in list(plan_keys)[:QUESTION_LIMIT]]
+        self._check_claims()
+        matched = sum(project["repo"] is not None for project in self.projects)
+        summary = f"The résumé lists {len(self.projects)} project{'s' * (len(self.projects) != 1)}, {matched} with a repository. "
+        summary += " ".join(f"{project['name']}: build {project.get('build_status', 'unknown')}, run "
+                            f"{project.get('run_status', 'unknown').replace('_', ' ')}."
+                            for project in self.projects if project["repo"])
+        counts = Counter(claim["status"] for project in self.projects for claim in project.get("claims", ()))
+        summary += (f" Of {sum(counts.values())} résumé claims, {counts['verified']} are verified, "
+                    f"{counts['contradicted']} contradicted and {counts['unverifiable']} need the interview.")
+        summary = " ".join(summary.split())
+        return {"summary": summary, "projects": self.projects, "plan": plan}
+
+    def _add_probe(self, area, project, source, texts, label, detail=None):
+        index = len(self.assessment_probes)
+        key, follow = f"{area}:{index}", f"{area}:{index}:follow"
+        if any(" ".join(text.split()).casefold() in
+               {" ".join(question.split()).casefold() for question in self.questions.values()}
+               for text in texts):
+            return None
+        self.questions[key], self.questions[follow] = (" ".join(text.split()) for text in texts)
+        for criterion in (key, follow):
+            self.sources[criterion] = source
+            self.areas[criterion] = area
+            self.code_functions[criterion] = label
+            self.assessment_probes[criterion] = (project, detail)
+        self.code_follow_ups[key] = follow
+        return key
+
+    def _add_purpose_questions(self):
+        """Level 1: what the project is for. Asked only when a how question got no answer."""
+        for index, project in enumerate(self.preparation.projects, 1):
+            keys = [key for key, function in self.sources.items() if key.startswith("code:")
+                    and project.repository is not None and function.source.repo == project.repository.snapshot.repo]
+            described = next((item["evidence"][0] for item in project.brief["statements"]
+                              if item["text"].startswith("The README describes")), None)
+            if not keys or described is None:
+                continue
+            source = next(source for source in project.repository.sources if source.path == described["path"])
+            first, last = described["start_line"], described["end_line"]
+            key, name = f"what:{index}", project.brief["name"]
+            self.questions[key] = f"In a sentence or two, what is {name} for, and who would use it?"
+            self.sources[key] = SourceExcerpt(source, first, last, "\n".join(source.lines[first - 1:last]))
+            self.areas[key] = "understanding"
+            self.code_functions[key] = name
+            self.step_down.update(dict.fromkeys(keys, key))
+
+    def _add_attribution(self, project):
+        """Ask what the candidate did. Used where no commit can be tied to them, and on an admission."""
+        details, name = project.ownership, project.brief["name"]
+        if details is None or not details.commits:
+            return None
+        witness = CommitHunk(details.repo, details.commits[0].commit, "", "", ())
+        return self._add_probe("ownership", name, witness, (
+            f"What was your personal contribution to {name}?",
+            f"For {name}, can you clarify whether you contributed any code or other work?"
+        ), name, "attribution")
+
+    def _attribution_key(self, name):
+        """The next unasked attribution question for a project, created when needed."""
+        asked = {finding.criterion for finding in self.turns}
+        keys = [key for key, (project, detail) in self.assessment_probes.items()
+                if project == name and detail == "attribution"]
+        if not keys:
+            project = next((item for item in self.preparation.projects if item.brief["name"] == name), None)
+            key = self._add_attribution(project) if project is not None else None
+            return key
+        return next((key for key in keys if key not in asked), None)
+
+    def _add_assessment_probes(self, functions):
+        add = self._add_probe
+        understanding = [key for key in self.code_follow_ups]
+        ownership, design, job = [], [], []
+        # A job-fit question about a function that is already asked about adds nothing.
+        covered = {(function.excerpt.source.repo, function.excerpt.source.path, function.excerpt.first)
+                   for function in functions}
+        job_fallback = []
+        reserved_requirements = set()
+        for project in self.preparation.projects:
+            details = project.ownership
+            if details is None:
+                continue
+            name = project.brief["name"]
+            if details.hunk:
+                hunk = details.hunk
+                ownership.append(add("ownership", name, hunk, hunk.questions(), hunk.path, "hunk"))
+            else:
+                ownership.append(self._add_attribution(project))
+            selected = [function for function in functions if function.excerpt.source.repo == details.repo]
+            choice = design_choice(project, selected)
+            if choice:
+                covered.add((details.repo, choice.excerpt.source.path, choice.excerpt.first))
+                key = add("design_reasoning", name, choice.excerpt, choice.questions(), choice.name, choice)
+                design.append(key)
+                if key is not None:
+                    self.step_up[key] = add("design_reasoning", name, choice.excerpt,
+                                            adaptation_questions(choice.name, choice.excerpt), choice.name, "adapt")
+            for requirement, excerpt in project.connections.items():
+                if requirement in reserved_requirements:
+                    continue
+                place = (details.repo, excerpt.source.path, excerpt.first)
+                if place in covered:
+                    avoid = {(path, first) for repo, path, first in covered if repo == details.repo}
+                    excerpt = requirement_links({requirement: self.requirements[requirement]},
+                                                project.repository.sources, avoid=avoid).get(requirement, excerpt)
+                asks = f'The role asks for "{_short_requirement(requirement)}".'
+                path = f"{details.repo}/{excerpt.source.path}"
+                function = enclosing_function(excerpt.source, excerpt.first)
+                if function is not None and (function.excerpt.first, function.excerpt.last) == (excerpt.first, excerpt.last):
+                    label = function.name
+                    texts = (f"{asks} In {path}, how does {label} work, step by step?",
+                             f"{asks} In {path}, what does {label} produce or change, and when?")
+                else:
+                    label = excerpt.source.path
+                    texts = (f"{asks} In {path}, how does the code around line {excerpt.first} work?",
+                             f"{asks} In {path}, what does the code around line {excerpt.first} produce or change?")
+                key = add("job_fit", name, excerpt, texts, label, requirement)
+                if key is not None:
+                    covered.add((details.repo, excerpt.source.path, excerpt.first))
+                    reserved_requirements.add(requirement)
+                    job_fallback.append(key)
+            if job_fallback and len(job) < len(self.preparation.projects):
+                selected = next((key for key in job_fallback if self.assessment_probes[key][0] == name), None)
+                if selected is not None:
+                    job.append(selected)
+                    job_fallback.remove(selected)
+        # Interleave the assessment areas and give each project a design question
+        # before using the remaining turns for additional requirements.
+        columns = (ownership, design, job, understanding) if self.opening else (understanding, ownership, design, job)
+        return [key for row in zip_longest(*columns)
+                for key in row if key is not None] + job_fallback
 
     def suggest(self):
         self._require_started()
-        if self.turns or self.pending or not self.sources:
-            return {"question": None, "reason": "No further reviewed probe is available in this slice."}
-        source = self.sources["duplicate"]
-        project = next(project["name"] for project in self.projects if project["repo"] == source.repo)
-        return {"question": DUPLICATE_QUESTION, "reason": "Checks how the refund guard prevents repeated credit.",
-                "area": "understanding", "project": project, "evidence": [source.evidence()]}
+        if self.pending or len(self.turns) >= QUESTION_LIMIT:
+            return {"question": None, "reason": "The reviewed interview has no further question."}
+        criterion = getattr(self, "follow_up", None) if self.turns else getattr(self, "opening", None)
+        if criterion is None:
+            remaining = self._remaining()
+            if getattr(self, "mode", None) == "ai_only" and self._enough(remaining):
+                return {"question": None, "reason": "Every area and project has been asked about. "
+                                                    "Another question would not change the report."}
+            reserved = self._reserved_primaries(remaining)
+            eligible = reserved if QUESTION_LIMIT - len(self.turns) <= len(reserved) else remaining
+            criterion = next(iter(eligible), None)
+        if criterion is None:
+            return {"question": None, "reason": "The reviewed interview has no further question."}
+        self.suggested = criterion
+        source = self.sources[criterion]
+        repo = source.repo if isinstance(source, (Source, CommitHunk)) else source.source.repo
+        project = next(project["name"] for project in self.projects if project["repo"] == repo)
+        area = getattr(self, "areas", {}).get(criterion, "understanding")
+        evidence = [source.evidence()]
+        if area == "job_fit":
+            _, requirement = self.assessment_probes[criterion]
+            evidence.append({"type": "job_description", "quote": requirement})
+        return {"question": self.questions[criterion], "reason": self._reason(criterion, area, project),
+                "area": area, "project": project, "evidence": evidence}
+
+    def _remaining(self):
+        asked = {finding.criterion for finding in self.turns} | getattr(self, "replaced", set())
+        return [key for key in getattr(self, "schedule", ()) if key not in asked]
+
+    def _reason(self, criterion, area, project):
+        """One line on why this question comes now, from the last answer where there is one."""
+        label = area.replace("_", " ")
+        last = self.turns[-1] if self.turns else None
+        if last is not None and criterion == getattr(self, "follow_up", None):
+            if last.relation == "admission":
+                return "The candidate said they did not write this project, so this gives them the chance to correct that."
+            if criterion in self.step_down.values():
+                return "The last answer did not explain how it works, so this starts from what the project is for."
+            if criterion in self.step_up.values():
+                return "The last answer gave a sound reason, so this asks how the design would adapt to a new constraint."
+            if last.relation == "supported":
+                return "The last answer fits the code, so this checks the same part from another side."
+            if last.relation == "contradicted":
+                return "The last answer conflicts with the code, so this asks about the same part again."
+            return "The last answer was vague or could not be confirmed, so this goes deeper into the same part."
+        if area == "ownership":
+            detail = self.assessment_probes[criterion][1]
+            return (f"Ownership of {project} is untested, and the current code no longer shows the earlier version."
+                    if detail == "hunk" else f"No commit in {project} can be tied to the candidate, so this asks them directly.")
+        opening = "Opens with" if last is None else "Moves on to"
+        return f"{opening} {label}: " + {
+            "understanding": f"can the candidate explain how a central part of {project} works?",
+            "design_reasoning": f"can the candidate say why {project} is built this way?",
+            "job_fit": f"does {project} show this requirement of the role?"}[area]
+
+    def _enough(self, remaining):
+        """AI-only mode: is everything settled that a question could still settle?"""
+        recent = self.turns[-4:]
+        if len(recent) == 4 and all(finding.note == NO_ANSWER for finding in recent):
+            return True
+        if self._reserved_primaries(remaining):
+            return False
+        for area in AREAS:
+            turns = [finding for finding in self.turns if self.areas.get(finding.criterion) == area]
+            shown = any(finding.relation == "supported" and finding.confirmed for finding in turns)
+            if not shown and len(turns) < 2 and any(self.areas[key] == area for key in remaining):
+                return False
+        return True
+
+    def _reserved_primaries(self, remaining):
+        """Protect one question per untested area, every project's ownership and two design questions."""
+        areas = getattr(self, "areas", {})
+        covered = self._tested_areas()
+        designs = len({self._project_of(finding.criterion) for finding in self.turns
+                       if areas.get(finding.criterion) == "design_reasoning"})
+        reserved = []
+        for key in remaining:
+            area = areas[key]
+            if area not in covered or area == "ownership" or (area == "design_reasoning" and designs < 2):
+                reserved.append(key)
+                covered.add(area)
+                designs += area == "design_reasoning"
+        return reserved
 
     def asked(self, question):
         self._require_started()
@@ -279,9 +674,39 @@ class Interviewer:
         if not isinstance(question, str) or not question.strip() or "\n" in question or "\r" in question:
             raise ValueError("question must be one nonempty line")
         normalized = " ".join(question.split()).casefold()
-        criterion = next((key for key, known in QUESTIONS.items() if known.casefold() == normalized), None)
+        questions = getattr(self, "questions", QUESTIONS)
+        criterion = next((key for key, known in questions.items() if known.casefold() == normalized), None)
+        if criterion is None and getattr(self, "preparation", None) is not None:
+            criterion = self._bind_question(question, "")
         self.pending = (question, criterion)
+        self._prepare_judge(question, criterion)
         return {}
+
+    def _prepare_judge(self, question, criterion):
+        """Let the judge read the code while the candidate is still answering."""
+        prepare = getattr(self.worker, "prepare", None)
+        source = self.sources.get(criterion)
+        detail = getattr(self, "assessment_probes", {}).get(criterion, (None, None))[1]
+        if prepare is None or source is None or detail == "attribution":
+            return
+        try:
+            prepare(Request(len(self.turns) + 1, criterion, question, "", source, getattr(self, "probe", None),
+                            self.purpose(criterion)))
+        except (OSError, TimeoutError, ValueError, RuntimeError):
+            pass   # the notes are written again, or skipped, when the answer arrives
+
+    def purpose(self, criterion):
+        """What a good answer to this question has to do. This selects the judge's instructions."""
+        if criterion.startswith("what:"):
+            return "what"
+        detail = getattr(self, "assessment_probes", {}).get(criterion, (None, None))[1]
+        if criterion.endswith(":follow"):
+            return "how"
+        if detail == "adapt":
+            return "adapt"
+        if detail == "hunk":
+            return "change"
+        return "why" if getattr(self, "areas", {}).get(criterion) == "design_reasoning" else "how"
 
     def record(self, candidate_answer):
         self._require_started()
@@ -289,85 +714,577 @@ class Interviewer:
             raise ValueError("a recorded answer requires a pending question and text")
         question, criterion = self.pending
         turn = len(self.turns) + 1
+        if getattr(self, "preparation", None) is not None and (criterion is None or criterion.startswith("own:")):
+            # The answer's own words often settle which code the interviewer meant.
+            for table in (self.questions, self.sources, self.areas, self.code_functions, self.code_follow_ups):
+                for key in [key for key in table if key.startswith(f"own:{turn}") and key.removeprefix(f"own:{turn}") in {"", ":follow"}]:
+                    del table[key]
+            criterion = self._bind_question(question, candidate_answer)
+        criterion = self._bind_admission(criterion, candidate_answer)
         source = self.sources.get(criterion)
         finding = None
-        if source is not None and candidate_answer.strip():
-            request = Request(turn, criterion, question, candidate_answer, source)
+        probe = getattr(self, "assessment_probes", {}).get(criterion)
+        detail = probe[1] if probe else None
+        if detail == "attribution":
+            if explicit_admission(candidate_answer):
+                finding = Finding(turn, question, criterion, "admission", source, candidate_answer.strip(), False)
+        elif source is not None and candidate_answer.strip():
+            request = Request(turn, criterion, question, candidate_answer, source, getattr(self, "probe", None),
+                              self.purpose(criterion))
             try:
                 finding = accept(request, self.worker.propose(request))
             except (OSError, TimeoutError, ValueError):
                 finding = None
-        finding = finding or Finding(turn, question, criterion, "unresolved")
+        if finding is None:
+            note = (NO_ANSWER if not candidate_answer.strip() or _NO_ANSWER.fullmatch(candidate_answer) else OWN_ACCOUNT if detail == "attribution"
+                    else NOT_ABOUT_CODE if source is None else NOT_CONFIRMED_BY_MATCH if criterion.startswith("own:")
+                    else NOT_CONFIRMED)
+            quote = _opening_quote(candidate_answer)
+            finding = Finding(turn, question, criterion, "unresolved", source if quote else None, quote, note=note)
+        code_functions = getattr(self, "code_functions", {})
+        if criterion in code_functions:
+            finding = replace(finding, function_name=code_functions[criterion])
+        model_verdict = getattr(self.worker, "model_verdict", not isinstance(self.worker, RuleWorker))
+        # The notes judge checks that the question itself was answered. Older judges only check that a sentence is
+        # true, so their support waits for a second answer about the same part.
+        trusted = self._trusted()
+        if (detail == "hunk" and finding.relation == "supported" and not trusted
+                and not claim_terms_grounded(finding.quote, source)):
+            finding = replace(finding, relation="unresolved")
+        # Evidence for the interviewer's own question is found by matching words, so a model's "no" stays provisional.
+        found = criterion is not None and criterion.startswith("own:")
+        if (probe is not None or found) and finding.relation == "contradicted" and model_verdict:
+            finding = replace(finding, confirmed=False)
+        if ((finding.relation == "supported" and (model_verdict or probe is not None) and not trusted)
+                or finding.relation == "admission"):
+            finding = replace(finding, confirmed=False)
+            confirms = getattr(self, "awaiting", {}).pop(criterion, None)
+            if confirms is not None:
+                earlier = self.turns[confirms]
+                distinct = " ".join(earlier.quote.casefold().split()) != " ".join(finding.quote.casefold().split())
+                if earlier.relation == finding.relation and (probe is None or distinct or detail == "attribution"):
+                    self.turns[confirms] = replace(earlier, confirmed=True, linked_turn=turn)
+                    finding = replace(finding, confirmed=True, linked_turn=earlier.turn)
         self.turns.append(finding)
         self.pending = None
-        follow_up = (STATUS_QUESTION if criterion == "duplicate" and self.sources
-                     and len(self.turns) < QUESTION_LIMIT
-                     and not any(item.criterion == "status" for item in self.turns) else None)
-        return {"assessment": finding.text(), "follow_up": follow_up, "evidence": finding.evidence()}
+        follow_up = self._next_question(criterion, finding)
+        self.follow_up = follow_up
+        if not finding.confirmed and finding.relation in {"supported", "admission"}:
+            # Any later question on the same part can confirm this answer, whichever is asked.
+            siblings = {follow_up, getattr(self, "code_follow_ups", {}).get(criterion),
+                        getattr(self, "step_up", {}).get(criterion)} - {None}
+            self.awaiting = {**getattr(self, "awaiting", {}), **dict.fromkeys(siblings, len(self.turns) - 1)}
+        questions = getattr(self, "questions", QUESTIONS)
+        return {"assessment": finding.text(), "follow_up": questions.get(follow_up),
+                "evidence": finding.evidence()}
+
+    def _next_question(self, criterion, finding):
+        """Raise the level after a good answer, go deeper after a vague one, ease off after none."""
+        if len(self.turns) >= QUESTION_LIMIT:
+            return None
+        asked = {item.criterion for item in self.turns}
+        reviewed = {"duplicate": "status", "event_status": "event_tie"}.get(criterion)
+        step_up, step_down = getattr(self, "step_up", {}), getattr(self, "step_down", {})
+        deeper = getattr(self, "code_follow_ups", {}).get(criterion)
+        if reviewed is not None:
+            choices = [] if finding.relation == "supported" and finding.confirmed else [reviewed]
+        elif finding.relation == "supported":
+            choices = [step_up.get(criterion), *([] if finding.confirmed else [deeper])]
+        elif finding.relation == "admission":
+            choices = [] if finding.confirmed else [deeper]
+        elif finding.note == NO_ANSWER:
+            choices = [step_down.get(criterion)]
+        else:
+            choices = [deeper, step_down.get(criterion)]
+        if any(self.areas.get(item.criterion) == "understanding" and item.relation == "supported"
+               for item in self.turns if getattr(self, "areas", None)):
+            choices = [key for key in choices if key not in step_down.values()]
+        key = next((key for key in choices if key in self.sources and key not in asked), None)
+        if key is not None and reviewed is None and getattr(self, "schedule", None):
+            if len(self.turns) + len(self._reserved_primaries(self._remaining())) >= QUESTION_LIMIT:
+                return None
+        return key
+
+    def _index_functions(self):
+        """Index every function in the matched repositories, for questions we did not write."""
+        self.function_index = []
+        spread = Counter()
+        for project in self.preparation.projects:
+            if project.repository is None:
+                continue
+            for source in project.repository.sources:
+                for function in function_pool(source, min_lines=1):
+                    # The signature and any comment sit just above the body.
+                    above = "\n".join(source.lines[max(0, function.excerpt.first - 5):function.excerpt.first - 1])
+                    stems = _stems(f"{source.path}\n{above}\n{function.excerpt.text}")
+                    for stem, count in _stems(function.name).items():
+                        stems[stem] += 3 * count
+                    self.function_index.append((function, stems, sum(stems.values())))
+                    spread.update(stems.keys())
+        total = len(self.function_index)
+        self.average_length = sum(length for *_, length in self.function_index) / total if total else 0.0
+        self.rarity = {stem: log(1 + (total - count + 0.5) / (count + 0.5)) for stem, count in spread.items()}
+        self.rarest = log(1 + (total + 0.5) / 0.5)
+
+    def claim_excerpts(self, claim, repo):
+        """The functions that best match a resume claim: BM25 over the project's own code, at most three."""
+        wanted = _stems(claim)
+        scored = []
+        for position, (function, stems, length) in enumerate(self.function_index):
+            if function.excerpt.source.repo != repo or function.excerpt.last - function.excerpt.first < 1:
+                continue
+            value = sum(self.rarity[stem] * stems[stem] * 2.2 / (stems[stem] + 1.2 * (0.25 + 0.75 * length / self.average_length))
+                        for stem in wanted if stem in stems)
+            if value:
+                scored.append((-value, position, function))
+        chosen = []
+        for _, _, function in sorted(scored, key=lambda item: item[:2])[:3]:
+            source, first = function.excerpt.source, function.excerpt.first
+            last = min(function.excerpt.last, first + 44)
+            chosen.append(SourceExcerpt(source, first, last, "\n".join(source.lines[first - 1:last])))
+        return chosen
+
+    def _check_claims(self):
+        """Look for code that shows each resume claim the fixed checks left open."""
+        shows = getattr(self.worker, "shows_claim", None)
+        if shows is None:
+            return
+        for project in self.projects:
+            for claim in project.get("claims", ()):
+                if project["repo"] is None or claim["status"] != "unverifiable":
+                    continue
+                excerpts = self.claim_excerpts(claim["claim"], project["repo"])
+                code = "\n\n".join(f"{excerpt.source.path}:\n{excerpt.text}" for excerpt in excerpts)
+                if excerpts and shows(claim["claim"], code):
+                    claim["status"] = "verified"
+                    claim["evidence"] = _unique_evidence([*claim["evidence"], *(excerpt.evidence() for excerpt in excerpts)])
+
+    def _find_function(self, question, answer):
+        """The function a question is about, or None when the wording does not settle it.
+
+        BM25 (k1 1.2, b 0.75) over the question, with the answer's words at half weight. The three
+        limits were chosen on 30 written questions and 20 off-topic ones (2026-12-27).
+        """
+        words = {word for word in re.findall(r"[A-Za-z_$][\w$]*", question)
+                 if "_" in word.strip("_") or re.search(r"[a-z][A-Z]", word)}
+        words |= set(re.findall(r"([A-Za-z_$][\w$]*)\(\)", question))
+        subject = _stems(question).keys()
+        named = [(-len(subject & stems.keys()), position) for position, (function, stems, _) in enumerate(self.function_index)
+                 if function.name.rpartition("::")[2] in words]
+        if named:
+            return self.function_index[min(named)[1]][0]
+        weights = dict.fromkeys(_stems(answer[:4000]), 0.5) | dict.fromkeys(subject, 1.0)
+
+        def score(stems, length, weighted):
+            return sum(weight * self.rarity[stem] * stems[stem] * 2.2
+                       / (stems[stem] + 1.2 * (0.25 + 0.75 * length / self.average_length))
+                       for stem, weight in weighted.items() if stem in stems)
+
+        best = None
+        for position, (function, stems, length) in enumerate(self.function_index):
+            value = score(stems, length, weights) * (0.8 if weak_name(function.name) else 1.0)
+            if value and (best is None or value > best[0]):
+                best = value, position
+        if best is None:
+            return None
+        function, stems, length = self.function_index[best[1]]
+        shared = subject & stems.keys()
+        total = sum(self.rarity.get(stem, self.rarest) for stem in subject)
+        if (len(shared) < 2 or sum(self.rarity[stem] for stem in shared) < 0.15 * total
+                or score(stems, length, dict.fromkeys(shared, 1.0)) < 5):
+            return None
+        return function
+
+    def _bind_question(self, question, answer):
+        """Tie a reworded question, or the interviewer's own, to what its answer can be checked against."""
+        asked = {finding.criterion for finding in self.turns}
+        suggested = getattr(self, "suggested", None)
+        if _ABOUT_AUTHORSHIP.search(question):
+            names = [project["name"] for project in self.projects if project["repo"]]
+            named = [name for name in names if name.casefold() in question.casefold()]
+            current = self._project_of(suggested)
+            name = next(iter(named or ([current] if current else names)), None)
+            return self._attribution_key(name) if name else None
+        words, matches = _stems(question).keys(), []
+        for key, known in self.questions.items():
+            subject = _stems(known).keys()
+            # A reviewed rule checks one exact question, so its rewording has to be closer.
+            needed = 0.75 if key in QUESTIONS or key.startswith("event_") else 0.6
+            if key not in asked and len(subject) >= 2 and len(words & subject) >= needed * len(subject):
+                matches.append((-len(words & subject) / len(subject), key != suggested, key))
+        if matches:
+            return min(matches, key=lambda match: match[:2])[2]
+        function = self._find_function(question, answer)
+        if function is None:
+            return None
+        key = f"own:{len(self.turns) + 1}"
+        follow_text = function.questions()[1]
+        follow = next((known for known, text in self.questions.items() if text.casefold() == follow_text.casefold()), None)
+        self.questions[key] = " ".join(question.split())
+        if follow is None:
+            follow = f"{key}:follow"
+            self.questions[follow] = follow_text
+        for criterion in (key, follow):
+            self.sources.setdefault(criterion, function.excerpt)
+            self.code_functions.setdefault(criterion, function.name)
+            self.areas.setdefault(criterion, "understanding")
+        if follow not in asked:
+            self.code_follow_ups[key] = follow
+        return key
+
+    def _project_of(self, criterion):
+        source = self.sources.get(criterion)
+        if source is None:
+            return None
+        repo = source.repo if isinstance(source, (Source, CommitHunk)) else source.source.repo
+        return next((project["name"] for project in self.projects if project["repo"] == repo), None)
+
+    def _bind_admission(self, criterion, answer):
+        """Treat "I did not write this project" as an admission, whichever question it answers."""
+        probe = getattr(self, "assessment_probes", {}).get(criterion)
+        if (getattr(self, "preparation", None) is None or (probe and probe[1] == "attribution")
+                or not explicit_admission(answer, about_authorship=False)):
+            return criterion
+        name = self._project_of(criterion) or self._project_of(getattr(self, "suggested", None))
+        key = self._attribution_key(name) if name else None
+        if key is None:
+            return criterion
+        self.replaced.add(criterion)
+        return key
 
     def notes(self):
         self._require_started()
         notes = {"verified": [], "contradicted": [], "unclear": []}
-        active = {}
         for finding in self.turns:
-            active[finding.criterion if finding.criterion else finding.turn] = finding
-        for finding in active.values():
-            group = {"supported": "verified", "contradicted": "contradicted"}.get(finding.relation, "unclear")
+            group = {"supported": "verified", "contradicted": "contradicted",
+                     "admission": "contradicted"}.get(finding.relation, "unclear")
+            if not finding.confirmed:
+                group = "unclear"
             notes[group].append({"text": finding.text(), "evidence": finding.evidence()})
-        notes["unclear"].append({
-            "text": f"{len(self.turns)} of {QUESTION_LIMIT} questions answered. "
-                    "Contribution scope, design reasoning, and job fit remain unassessed in this slice.",
-            "evidence": []
-        })
+        covered = self._tested_areas()
+        remaining = [area.replace("_", " ") for area in ("understanding", "ownership", "design_reasoning", "job_fit")
+                     if area not in covered]
+        text = f"{len(self.turns)} of {QUESTION_LIMIT} questions answered."
+        if remaining:
+            text += f" Untested areas: {', '.join(remaining)}."
+        notes["unclear"].append({"text": text, "evidence": []})
         return notes
+
+    def _trusted(self):
+        return getattr(self.worker, "checks_the_question", False)
+
+    def _question_level(self, finding):
+        """The level of the skill scale that a confirmed answer to this question shows."""
+        key = finding.criterion
+        purpose = self.purpose(key)
+        if purpose in {"how", "what"}:
+            return 2 if purpose == "how" else 1
+        if self._trusted():
+            return {"change": 3, "why": 3, "adapt": 4}[purpose]
+        # A judge that only checks facts cannot tell a reason from a description.
+        detail = self.assessment_probes[key][1]
+        return 3 if purpose == "why" and detail.explains(finding.quote) else 2
+
+    def _shown(self, active):
+        """Confirmed answers with the level each shows and the conversation and code behind it."""
+        shown = []
+        for finding in active.values():
+            if finding.relation != "supported":
+                continue
+            evidence = finding.evidence()
+            if finding.linked_turn is not None:
+                evidence += self.turns[finding.linked_turn - 1].evidence()
+            shown.append((self._question_level(finding), _unique_evidence(evidence), finding))
+        return shown
+
+    def _extend_fit(self, fit_turns, tested_requirements, levels, shown, tested):
+        """Let answers from every area count for the requirements that their code or their area shows."""
+        for requirement in self.requirements:
+            heading = requirement.partition(":")[0]
+            area = next((area for pattern, area in _AREA_REQUIREMENTS if pattern.search(heading)), None)
+            found = [(level, evidence) for level, evidence, item in shown
+                     if (suffix := self._suffix(item.criterion)) in LANGUAGES and names(heading, LANGUAGES[suffix])]
+            if area is not None and area in tested:
+                tested_requirements.add(requirement)
+                if levels[area]["level"] is not None:
+                    found.append((levels[area]["level"], levels[area]["evidence"]))
+            if found:
+                best = max(found, key=lambda item: item[0])
+                tested_requirements.add(requirement)
+                if best[0] > fit_turns.get(requirement, (0, []))[0]:
+                    fit_turns[requirement] = best
+
+    def _suffix(self, criterion):
+        source = self.sources.get(criterion)
+        path = REFUND_PATH if isinstance(source, Source) else getattr(getattr(source, "source", source), "path", "")
+        return "." + path.casefold().rpartition(".")[2]
+
+    def _tested_areas(self):
+        areas = getattr(self, "areas", {})
+        return {areas.get(finding.criterion, "understanding") for finding in self.turns if finding.criterion}
 
     def report(self):
         self._require_started()
         if self.pending:
             raise ValueError("finish the pending turn before reporting")
         active = {}
+        latest_probes = {}
+        support = {}
+        conflicts = {}
         for finding in self.turns:
-            if finding.criterion is not None:
+            if finding.criterion in getattr(self, "assessment_probes", {}):
+                latest_probes[finding.criterion] = finding
+            if not finding.confirmed:
+                continue
+            if finding.relation == "supported":
+                support[finding.criterion] = finding
+            elif finding.relation == "contradicted" and finding.criterion in support:
+                previous = support[finding.criterion]
+                conflicts[finding.criterion] = {"text": f"Turn {finding.turn} conflicts with turn {previous.turn}.",
+                                                "evidence": previous.evidence() + finding.evidence()}
+            if finding.relation in {"supported", "contradicted", "admission"}:
                 active[finding.criterion] = finding
-        steps = [finding for finding in active.values() if finding.relation == "supported"]
-        best = steps[0] if steps else None
-        if best is not None:
-            opening = best.text()
-        elif any(finding.criterion for finding in self.turns):
-            opening = "The reviewed questions yielded no demonstrated understanding level."
+
+        probes = getattr(self, "assessment_probes", {})
+        tested = self._tested_areas()
+        shown = self._shown(active)
+        levels = {}
+        for area in ("ownership", "understanding", "design_reasoning"):
+            level, evidence = max(((level, evidence) for level, evidence, item in shown
+                                   if getattr(self, "areas", {}).get(item.criterion, "understanding") == area),
+                                  key=lambda found: found[0], default=(None, []))
+            levels[area] = {"level": level, "evidence": evidence}
+        # The scale builds up: explaining how a project works, and then why or how it would adapt, is a deeper
+        # understanding of that same project.
+        if levels["understanding"]["level"] == 2:
+            explained = {self._project_of(item.criterion) for level, _, item in shown
+                         if getattr(self, "areas", {}).get(item.criterion) == "understanding" and level == 2}
+            deeper = [(level, evidence) for level, evidence, item in shown if level >= 3
+                      and self.areas.get(item.criterion) == "design_reasoning" and self._project_of(item.criterion) in explained]
+            if deeper:
+                level, evidence = max(deeper, key=lambda found: found[0])
+                levels["understanding"] = {"level": level, "evidence": _unique_evidence(
+                    levels["understanding"]["evidence"] + evidence)}
+        best = next((item for level, _, item in shown
+                     if getattr(self, "areas", {}).get(item.criterion, "understanding") == "understanding"), None)
+
+        prepared = getattr(self, "preparation", None)
+        repositories = {project.brief["name"]: project for project in prepared.projects} if prepared else {}
+        heuristics = [
+            _heuristic("Interview question budget", len(self.turns), QUESTION_LIMIT, "Actual completed turns.",
+                       "PROTOCOL.md"),
+            _heuristic("Understanding level", levels["understanding"]["level"] or "unassessed",
+                       "1 what it is for, 2 how a part works, 3 or 4 when a why or adapt answer about the same project is also confirmed",
+                       "Highest level with a confirmed answer.", "REPORT_FORMAT.md skill scale"),
+            _heuristic("Linked assessment confirmation", len([item for item in active.values() if item.linked_turn]),
+                       "Both turns in the same probe with distinct supported statements for technical credit",
+                       "Single model judgments are provisional.", "ClaimWorker results and architecture design"),
+        ]
+        attribution = {}
+        admissions = {}
+        fit_turns = {}
+        tested_requirements = {probes[item.criterion][1] for item in self.turns
+                               if item.criterion in probes and self.areas[item.criterion] == "job_fit"}
+        for level, evidence, finding in shown:
+            key = finding.criterion
+            if key not in probes:
+                continue
+            project, detail = probes[key]
+            if detail == "hunk":
+                # One good answer about a commit is not enough to call someone the author.
+                others = [item for _, _, item in shown if item is not finding and self._project_of(item.criterion) == project]
+                if finding.linked_turn is not None or others:
+                    attribution.setdefault(project, _unique_evidence(
+                        evidence + [entry for item in others[:1] for entry in item.evidence()]))
+            elif self.areas[key] == "job_fit" and level > fit_turns.get(detail, (0, []))[0]:
+                fit_turns[detail] = level, evidence
+        for finding in active.values():
+            if finding.relation == "admission" and finding.linked_turn is not None:
+                admissions[probes[finding.criterion][0]] = _unique_evidence(
+                    finding.evidence() + self.turns[finding.linked_turn - 1].evidence())
+        self._extend_fit(fit_turns, tested_requirements, levels, shown, tested)
+
+        # The reviewed status rubric can also establish the SQL query portion
+        # of a requirement, when the role explicitly asks about subqueries.
+        if any(item.criterion == "event_status" for item in self.turns):
+            status_turn = active.get("event_status")
+            for requirement in self.requirements:
+                if not re.search(r"\bSQL\b", requirement, re.I) or not re.search(r"\bsubquer", requirement, re.I):
+                    continue
+                tested_requirements.add(requirement)
+                if status_turn is not None and status_turn.relation == "supported":
+                    fit_turns.setdefault(requirement, (2, status_turn.evidence()))
+
+        projects = []
+        for project in self.projects:
+            name = project["name"]
+            outcome = {"name": name, "repo": project["repo"], "verdict": "Inconclusive", "evidence": []}
+            details = repositories.get(name)
+            if details is not None:
+                must, nice = details.priority
+                heuristics.append(_heuristic(f"Job requirement connections for {name}",
+                                             f"{must} must-have, {nice} nice-to-have", "none",
+                                             "Must-have count, nice-to-have count, then résumé order.",
+                                             "CPU preparation relevance rule"))
+                outcome["coverage"] = project["coverage"]
+                outcome["match_reason"] = project["match_reason"]
+                outcome["claims"] = project.get("claims", [])
+                if details.repository is not None:
+                    outcome["timeline"] = timeline(details.repository)
+                    commits = dict.fromkeys(outcome["timeline"].get(key) for key in ("first_commit", "last_commit"))
+                    outcome["evidence"] = [{"type": "commit", "repo": project["repo"], "commit": commit}
+                                           for commit in commits if commit is not None]
+                for label, observed, cutoff, result in details.claim_audit:
+                    heuristics.append(_heuristic(f"{name}: {label}", observed, cutoff, result,
+                                                 "Résumé count versus committed definitions or supplied unittest log"))
+                if details.ownership is not None:
+                    ownership = details.ownership
+                    positive, negative = attribution.get(name, []), admissions.get(name, [])
+                    decision, history = ownership.assess(bool(positive), bool(negative))
+                    outcome["verdict"] = decision
+                    outcome["ownership"] = ownership.metrics()
+                    if decision == "Author":
+                        outcome["evidence"] = _unique_evidence(history + positive)
+                    elif decision == "Not Author":
+                        outcome["evidence"] = _unique_evidence(history + negative)
+                    else:
+                        outcome["evidence"] = _unique_evidence(outcome["evidence"] + positive + negative)
+                    heuristics.extend(_heuristic(f"{name}: {label}", observed, cutoff, result,
+                                                 "Local ownership policy (provisional) and pinned Git evidence")
+                                      for label, observed, cutoff, result in ownership.audit())
+                    heuristics.append(_heuristic(f"{name}: scoped project verdict", decision,
+                                                 "Complete strong identity history and supported linked probe, "
+                                                 "or complete other-author history and clarified denial",
+                                                 decision, "Architecture and verification, scoped attribution policy"))
+            projects.append(outcome)
+
+        fit = []
+        for requirement in self.requirements:
+            sources = [project.connections[requirement].evidence() for project in repositories.values()
+                       if requirement in project.connections]
+            level, evidence = fit_turns.get(requirement, (None, []))
+            citations = evidence if evidence else sources
+            if citations:
+                citations = [{"type": "job_description", "quote": requirement}, *citations]
+            fit.append({"requirement": requirement, "level": level, "evidence": _unique_evidence(citations)})
+            outcome = ("Shown by a confirmed answer about the cited code."
+                       if level else "Asked; no demonstrated level." if requirement in tested_requirements
+                       else "Untested; code connection only." if sources else "Untested; no code connection found.")
+            heuristics.append(_heuristic(f"Job fit: {requirement}",
+                                         f"{len(sources)} repository links; {level or 'no level'}",
+                                         "Level of the best confirmed answer about code that shows this requirement", outcome,
+                                         "Preparation design and report skill scale"))
+
+        # An unresolved listed project is conservatively treated as potentially
+        # material. A refuted material attribution takes precedence.
+        negative = [project for project in projects if project["verdict"] == "Not Author"]
+        if negative:
+            overall, decisive = "Not Author", negative
+        elif projects and all(project["verdict"] == "Author" for project in projects):
+            overall, decisive = "Author", projects
         else:
-            opening = "Understanding remained untested by the available rubric."
+            overall, decisive = "Inconclusive", []
+        heuristics.extend([
+            _heuristic("Ownership level", levels["ownership"]["level"] or "unassessed",
+                       "3 what a change by the candidate replaced and why, 2 what the changed code does", "Contribution scope assessed separately.",
+                       "REPORT_FORMAT.md"),
+            _heuristic("Design reasoning level", levels["design_reasoning"]["level"] or "unassessed",
+                       "2 what the construct does, 3 the reason for it, 4 how it would adapt to a new constraint",
+                       "Highest level with a confirmed answer.", "REPORT_FORMAT.md skill scale"),
+            _heuristic("Overall verdict", ", ".join(f"{item['name']}: {item['verdict']}" for item in projects) or "no projects",
+                       "Refuted material project implies Not Author; all listed projects corroborated imply Author; otherwise Inconclusive",
+                       overall, "REPORT_FORMAT.md and Architecture and verification, verdict aggregation"),
+        ])
+        status = []
+        for area, skill in levels.items():
+            label = area.replace("_", " ")
+            if skill["level"] is not None:
+                status.append(f"{label} level {skill['level']}")
+            elif area in tested:
+                status.append(f"{label} asked with no demonstrated level")
+            else:
+                status.append(f"{label} untested")
+        fit_count = sum(item["level"] is not None for item in fit)
+        summary = (f"{overall}. " + (", ".join(
+            f"{item['name']} ({item['verdict']})" for item in projects) + ". " if projects else "")
+            + ". ".join(item.capitalize() for item in status) + ". "
+            + f"Job fit demonstrated for {fit_count} of {len(fit)} requirements. "
+              f"{len(tested_requirements) - fit_count} asked without a demonstrated level and "
+              f"{len(fit) - len(tested_requirements)} untested."
+            + ("" if any(probes.get(item.criterion, ("", ""))[1] == "adapt" for item in self.turns)
+               else " Adapting to new constraints was not tested."))
+        if best:
+            summary += f" {best.text()}"
+        if conflicts:
+            summary += " " + " ".join(conflict["text"] for conflict in conflicts.values())
         return {
-            "verdict": "Inconclusive",
-            "evidence": [],
-            "summary": f"{opening} Ownership, design reasoning, and job fit were unassessed.",
-            "projects": [{"name": p["name"], "repo": p["repo"], "verdict": "Inconclusive", "evidence": []}
-                         for p in self.projects],
-            "skills": {"ownership": {"level": None, "evidence": []},
-                       "understanding": {"level": 2 if best else None, "evidence": best.evidence() if best else []},
-                       "design_reasoning": {"level": None, "evidence": []}},
-            "job_fit": [{"requirement": name, "level": None, "evidence": []}
-                        for name in self.requirements],
-            "heuristics": []
+            "verdict": overall,
+            "evidence": _unique_evidence(item for project in decisive for item in project["evidence"]),
+            "summary": summary,
+            "projects": projects,
+            "conflicts": list(conflicts.values()),
+            "skills": levels,
+            "job_fit": fit,
+            "heuristics": heuristics,
         }
 
     def rank(self, job_description, reports):
         priorities = requirements(read(job_description["path"]))
         ownership_weight = {"Author": Fraction(1), "Inconclusive": Fraction(1, 2), "Not Author": Fraction(0)}
+        skill_order = ("ownership", "design_reasoning", "understanding")
+        max_level = 4
         must = [name for name, priority in priorities.items() if priority == "must"]
         nice = [name for name, priority in priorities.items() if priority == "nice"]
         ordered = []
+        audit = []
+        origin = "Architecture and verification ranking policy and REPORT_FORMAT.md"
+        for verdict, weight in ownership_weight.items():
+            audit.append(_heuristic(f"Ownership weight for {verdict}", str(weight), "additive",
+                                    "Ownership verdict contribution to the placement score.", origin))
+        audit.extend([
+            _heuristic("Must-have bucket weight", 1, f"{max_level} per requirement",
+                       "Normalized must-have levels added to the ownership weight.", origin),
+            _heuristic("Nice-to-have bucket weight", 0, f"{max_level} per requirement",
+                       "Normalized nice-to-have levels break ties after must-have coverage.", origin),
+            _heuristic("Skill level tie-break", ", ".join(skill_order), "evidenced levels; null contributes 0",
+                       "Break remaining ties lexicographically before candidate ID.", origin),
+        ])
         for entry in reports:
             report = entry["report"]
-            levels = {item["requirement"]: item["level"] or 0 for item in report["job_fit"]}
-            must_fit = Fraction(sum(levels.get(name, 0) for name in must), 4 * max(1, len(must)))
-            nice_fit = Fraction(sum(levels.get(name, 0) for name in nice), 4 * max(1, len(nice)))
+            levels = {item["requirement"]: item["level"] or 0
+                      for item in report["job_fit"] if item.get("evidence")}
+            must_total = sum(levels.get(name, 0) for name in must)
+            nice_total = sum(levels.get(name, 0) for name in nice)
+            must_fit = Fraction(must_total, max_level * len(must)) if must else Fraction(0)
+            nice_fit = Fraction(nice_total, max_level * len(nice)) if nice else Fraction(0)
             covered = sum(levels.get(name, 0) > 0 for name in must)
             verdict = report["verdict"]
-            key = (-(must_fit + ownership_weight[verdict]), -covered, -nice_fit, entry["candidate"])
-            reason = f"Ownership {verdict}. Demonstrated levels for {covered} of {len(must)} must-have requirements."
+            if verdict != "Inconclusive" and not report.get("evidence"):
+                verdict = "Inconclusive"
+            ownership = ownership_weight[verdict]
+            skills = report.get("skills", {})
+            skill_levels = tuple((skills.get(name, {}).get("level") or 0)
+                                 if skills.get(name, {}).get("evidence") else 0 for name in skill_order)
+            total = must_fit + ownership
+            key = (-total, -covered, -nice_fit, *(-level for level in skill_levels), entry["candidate"])
+            must_reason = (f"must-have levels {must_total}/{max_level * len(must)}" if must
+                           else "zero must-have points because the JD has no must-haves")
+            tie_breakers = []
+            if must:
+                tie_breakers.append(f"must-have coverage {covered}/{len(must)}")
+            if nice:
+                tie_breakers.append(f"nice-to-have levels {nice_total}/{max_level * len(nice)}")
+            tie_breakers.extend(f"{name.replace('_', ' ')} level {level or 'unassessed'}"
+                                for name, level in zip(skill_order, skill_levels))
+            tie_breakers.append("candidate ID")
+            reason = (f"Placement score {total} combines {must_reason} and ownership {verdict} ({ownership}). "
+                      f"Ties use {', then '.join(tie_breakers)}.")
+            if verdict == "Inconclusive":
+                reason += " Attribution is unresolved."
+            if covered < len(must):
+                reason += f" {len(must) - covered} must-have requirements have no demonstrated level."
             ordered.append((key, {"candidate": entry["candidate"], "reason": reason}))
-        return {"ranking": [item for _, item in sorted(ordered)]}
+        return {"ranking": [item for _, item in sorted(ordered)], "heuristics": audit}
 
     def _require_started(self):
         if not self.started:
@@ -375,7 +1292,14 @@ class Interviewer:
 
 
 def main():
-    interviewer = Interviewer()
+    # AI_INTERVIEWER_ARTIFACTS selects the model-backed adapter (rules first, then the
+    # sentence-level claim check); without it the rule-only adapter runs, as before.
+    if os.environ.get("AI_INTERVIEWER_ARTIFACTS"):
+        from ai_interviewer.llm.adapter import ModelInterviewer
+        interviewer = ModelInterviewer()
+        print("Judge model:", interviewer.model_error or "loaded", file=sys.stderr, flush=True)
+    else:
+        interviewer = Interviewer()
     allowed = {"start", "suggest", "asked", "record", "notes", "report", "rank"}
     for line in sys.stdin:
         try:
@@ -386,7 +1310,8 @@ def main():
             response = {"result": getattr(interviewer, method)(**request["params"])}
         except (AttributeError, KeyError, OSError, TypeError, ValueError) as error:
             response = {"error": {"message": str(error)}}
-        print(json.dumps(response, ensure_ascii=False, allow_nan=False), flush=True)
+        # ASCII escapes keep any answer text, even broken Unicode, safe on the pipe.
+        print(json.dumps(response, ensure_ascii=True, allow_nan=False), flush=True)
 
 
 if __name__ == "__main__":

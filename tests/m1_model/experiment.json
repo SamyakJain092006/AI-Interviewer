@@ -1,0 +1,50 @@
+{
+  "seed": 731,
+  "shuffle_seed": 293,
+  "tiers": [1024, 2560, 4096],
+  "groups_per_tier": 4,
+  "follow_ups": {
+    "none": null,
+    "walk_through": "Can you walk through the implementation step by step?",
+    "show_evidence": "Which part of the implementation supports that explanation?",
+    "edge_case": "What happens when the relevant condition fails?"
+  },
+  "retrieval": {
+    "granite-30m": {
+      "repo": "ibm-granite/granite-embedding-30m-english",
+      "revision": "9b5b096411652ec1189c68fcfb90d0a82c5b45af",
+      "max_tokens": 512,
+      "required": ["1_Pooling/config.json", "config.json", "model.safetensors", "modules.json", "tokenizer.json"]
+    },
+    "tinybert-l2": {
+      "repo": "cross-encoder/ms-marco-TinyBERT-L2-v2",
+      "revision": "81d1926f67cb8eee2c2be17ca9f793c7c3bd20cc",
+      "max_tokens": 512,
+      "required": ["config.json", "model.safetensors", "tokenizer_config.json"]
+    }
+  },
+  "image_versions": {
+    "torch": "2.11.0+cu130",
+    "transformers": "5.20.2",
+    "accelerate": "1.15.0",
+    "sentence-transformers": "5.7.0",
+    "huggingface-hub": "1.33.0",
+    "numpy": "2.1.3"
+  },
+  "wheelhouse": {
+    "runtime": {
+      "diskcache": "5.6.3",
+      "Jinja2": "3.1.6",
+      "MarkupSafe": "3.0.3",
+      "numpy": "2.1.3",
+      "typing-extensions": "4.15.0"
+    },
+    "build": {
+      "scikit-build-core": "0.11.6",
+      "packaging": "25.0",
+      "pathspec": "0.12.1",
+      "pyproject-metadata": "0.9.1"
+    }
+  },
+  "source_build_flags": "-DGGML_CUDA=on -DCMAKE_CUDA_ARCHITECTURES=75"
+}

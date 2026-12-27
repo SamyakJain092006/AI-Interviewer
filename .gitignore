@@ -5,3 +5,6 @@ __pycache__/
 /archives/
 /runs/
 /vendor/starter-kit/runs/
+/*.zip
+/.claude/
+*.orig

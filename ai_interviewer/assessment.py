@@ -1,0 +1,325 @@
+"""Committed-code signals for design probes, requirement links and résumé claims."""
+
+import ast
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+import re
+
+from .general_questions import MIN_BODY_LINES, enclosing_function, function_pool, peripheral, weak_name
+from .ownership import is_code
+from .retrieval import SourceExcerpt, terms
+
+
+LANGUAGES = {".py": "Python", ".java": "Java", ".cs": "C#", ".js": "JavaScript", ".mjs": "JavaScript",
+             ".cjs": "JavaScript", ".ts": "TypeScript", ".tsx": "TypeScript", ".jsx": "JavaScript",
+             ".go": "Go", ".rs": "Rust", ".kt": "Kotlin", ".rb": "Ruby", ".c": "C", ".cc": "C++", ".cpp": "C++", ".cxx": "C++",
+             ".sql": "SQL", ".html": "HTML", ".css": "CSS", ".sh": "Shell"}
+_REQUIREMENT_PATTERNS = (
+    (r"\b(?:testing|unit tests?|automated tests?)\b", r"\b(?:assert\w*|expect)\s*\(|^\s*assert\b"),
+    (r"\b(?:REST|HTTP|Node\.js)\b", r"\b(?:do_GET|do_POST|createServer|send_response|HttpServer|http\.server)\b"),
+    (r"\b(?:SQL|SQLite|PostgreSQL|relational database)\b", r"\b(?:SELECT.+FROM|CREATE\s+TABLE|sqlite3|psycopg)\b"),
+    (r"\b(?:ETL|data quality|CSV)\b", r"\b(?:DictReader|DictWriter|read_csv|csv\.reader|csv\.writer)\b"),
+    (r"\b(?:data structures?|storage)\b", r"\b(?:unordered_map|tombstones?|fsync|write_ahead|replay_wal|lru)\b"),
+    (r"\b(?:object-oriented)\b", r"^\s*(?:public\s+)?class\s+\w+"),
+    (r"\bRedis\b", r"\b(?:import\s+redis|from\s+redis|redis\.Redis)\b"),
+    (r"\bDocker\b", r"^\s*FROM\s+\S"),
+)
+_CONSTRUCTS = (
+    (r"(?:\bdict\s*[(\[]|\bdictionary\b|\bDictReader\b)", "dict", ("dict", "dictionary", "DictReader")),
+    (r"\b(?:HashMap|unordered_map)\b", "hash map", ("hash map", "HashMap", "unordered_map")),
+    (r"\b(?:new\s+Map|Map\.of|map\[)\b", "map", ("map",)),
+    (r"\b(?:new\s+Set|HashSet|set\s*\()", "set", ("set", "HashSet")),
+    (r"\b(?:ArrayList|LinkedList|vector|deque)\b", None, ()),
+    (r"\b(?:try\s*[:{]|except\s+\w+|catch\s*\()", "exception handling", ("exception", "try", "catch")),
+    (r"\b(?:raise\s+\w+|throw\s+new\s+\w+)", "explicit error", ("error", "exception", "raise", "throw")),
+    (r"\b(?:sqlite3|http\.server|HttpServer|unittest|Redis|fsync)\b", None, ()),
+    (r"\b(?:JOIN|ORDER BY|CREATE INDEX|FOREIGN KEY)\b", None, ()),
+    (r"\bwith\s+open\s*\(", "with open", ("with open", "context manager")),
+    (r"\b(?:synchronized|std::lock_guard)\b", None, ()),
+    (r"\b(?:linear probing|open addressing|linked list|write-ahead log)\b", None, ()),
+    (r"\b(?:return\s+(?:false|None|null)|return\s+err\b)", "early return", ("return", "guard")),
+)
+_REASON = re.compile(r"\bbecause\b|\bso that\b|\btrade[- ]off\b|\binstead of\b", re.I)
+_TEST_TOTAL = re.compile(r"(?:(?:I\s+)?(?:wrote|added|has|includes|contains|covered by)\s+)?"
+                         r"(\d{1,9})\s+(?:(?:Python|pytest|unittest|unit|automated)\s+)*tests?"
+                         r"(?: written with (?:pytest|unittest))?", re.I)
+_COUNT_CLAUSE = re.compile(r"\b(?:wrote|has|includes|contains|covered by)\s+"
+                           r"(\d{1,9})\s+(?:(?:Python|pytest|unittest|unit|automated)\s+)*tests?\b", re.I)
+_FRAMEWORKS = {"Flask": "flask", "FastAPI": "fastapi", "Django": "django", "Express": "express",
+               "React": "react", "pytest": "pytest", "unittest": "unittest"}
+
+
+def _contains(text, word):
+    return re.search(rf"(?<![\w+]){re.escape(word)}(?![\w+])", text, re.I) is not None
+
+
+def names(text, word):
+    """Does a requirement name this technology?"""
+    return _contains(text, word)
+
+
+def _excerpt(source, first, last):
+    return SourceExcerpt(source, first, last, "\n".join(source.lines[first - 1:last]))
+
+
+def requirement_links(priorities, sources, *, avoid=frozenset()):
+    """Find a concrete source marker for each requirement in JD order.
+
+    `avoid` holds the (path, first line) of functions another question already covers.
+    """
+    sources = [source for source in sources if not any("\r" in line for line in source.lines)]
+    sources.sort(key=lambda source: peripheral(source.path))
+    linked = {}
+    for requirement in priorities:
+        heading = requirement.partition(":")[0]
+        patterns = [marker for topic, marker in _REQUIREMENT_PATTERNS if re.search(topic, heading, re.I)]
+        # Domain markers carry more information than a source suffix. Testing is best shown by the tests.
+        ordered = sources
+        if re.search(_REQUIREMENT_PATTERNS[0][0], heading, re.I):
+            ordered = sorted(sources, key=lambda source: "test" not in source.path.casefold())
+        named = []
+        for source in ordered:
+            if not is_code(source.path) and PurePosixPath(source.path).name.casefold() != "dockerfile":
+                continue
+            marked = [number for number, text in enumerate(source.lines, 1)
+                      if not text.lstrip().startswith(("#", "//", "*"))
+                      and any(re.search(pattern, text, re.I) for pattern in patterns)]
+            # A marker inside a function can be asked about by name. An import line cannot.
+            inside = [function for line in marked[:40] if (function := enclosing_function(source, line))]
+            free = [function for function in inside if (source.path, function.excerpt.first) not in avoid]
+            named += [function.excerpt for function in free]
+            if marked and requirement not in linked and not avoid:
+                line = marked[0]
+                linked[requirement] = _excerpt(source, max(1, line - 2), min(len(source.lines), line + 3))
+        if named:
+            # The first function with enough in it to explain, else the first one.
+            linked[requirement] = next((excerpt for excerpt in named
+                                        if excerpt.last - excerpt.first + 1 >= MIN_BODY_LINES), named[0])
+        if requirement in linked:
+            continue
+        available = []
+        for source in sources:
+            language = LANGUAGES.get(PurePosixPath(source.path).suffix.casefold())
+            if language and is_code(source.path) and any(source.lines) and _contains(heading, language):
+                available.append(source)
+        wanted = terms(requirement).keys()
+
+        def rank(function):
+            excerpt = function.excerpt
+            return (peripheral(excerpt.source.path)[0], weak_name(function.name),
+                    excerpt.last - excerpt.first + 1 < MIN_BODY_LINES,
+                    -len(wanted & terms(f"{function.name} {excerpt.text}").keys()),
+                    excerpt.source.path, excerpt.first)
+
+        function = min((function for source in available for function in function_pool(source, min_lines=1)
+                        if (source.path, function.excerpt.first) not in avoid), key=rank, default=None)
+        if function is not None:
+            linked[requirement] = function.excerpt
+        elif available and not avoid:
+            linked[requirement] = _excerpt(available[0], 1, min(12, len(available[0].lines)))
+    return linked
+
+
+# New constraints for level 4, each tied to something the function really does. First match wins.
+_ADAPTATIONS = (
+    (r"\b(?:SELECT\b.+\bFROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b", "this table grew to ten million rows"),
+    (r"\b(?:fsync|fwrite|fflush|writeFile\w*|appendFile\w*|os\.replace|json\.dump)\b|\bopen\([^)]*['\"][wa]b?['\"]|\.write\(",
+     "the power went out halfway through a write here"),
+    (r"\b(?:synchronized|mutex|lock_guard|RLock|Lock|go\s+func|Thread)\b", "a hundred threads used this at the same moment"),
+    (r"\b(?:do_[A-Z]+|HttpExchange|send_response|createServer|writeHead|req|request)\b",
+     "two people sent this same request at the same moment"),
+    (r"\b(?:for|while|foreach)\b|\.(?:map|filter|forEach|stream|reduce)\(", "this had to handle a million items instead of a few"),
+    (r"\breturn\s+(?:false|None|null|nil|-1|err)\b|\b(?:raise|throw)\b", "the caller had to be told exactly what went wrong here"),
+)
+_ANY_ADAPTATION = "users had to be able to change these rules without editing the code"
+
+
+def adaptation_questions(name, excerpt):
+    """Ask how the code would change under a new constraint. Level 4 of the skill scale."""
+    text = "\n".join(line for line in excerpt.text.split("\n") if not line.lstrip().startswith(("#", "//", "*")))
+    situation = next((words for pattern, words in _ADAPTATIONS if re.search(pattern, text, re.I | re.S)), _ANY_ADAPTATION)
+    path = " ".join(excerpt.source.path.split())
+    return (f"Suppose {situation}. In {path}, would {name} still cope as it is written? What would you change, and why?",
+            f"For {name} in {path}, which part would you change first for that, and what would its callers notice?")
+
+
+@dataclass(frozen=True)
+class DesignChoice:
+    name: str
+    construct: str
+    aliases: tuple[str, ...]
+    excerpt: SourceExcerpt
+
+    def questions(self):
+        repo, path = self.excerpt.source.repo, self.excerpt.source.path
+        article = {"dict": "a ", "dictionary": "a ", "hash map": "a ", "map": "a ", "set": "a ",
+                   "early return": "an ", "explicit error": "an "}.get(self.construct, "")
+        used = {"explicit error": "error of its own"}.get(self.construct, self.construct)
+        return (f"In {repo}/{path}, why does {self.name} use {article}{used}?",
+                f"In {repo}/{path}, what does {article}{used} do inside {self.name}?")
+
+    def explains(self, quote):
+        return bool(_REASON.search(quote) and any(_contains(quote, alias) for alias in self.aliases))
+
+
+def design_choice(project, functions):
+    candidates = [(function.name, function.excerpt) for function in functions]
+    documented = []
+    for source in project.repository.sources:
+        candidates.extend((function.name, function.excerpt) for function in function_pool(source, min_lines=1))
+        path = PurePosixPath(source.path)
+        if path.stem.casefold() == "readme" and source.lines:
+            documented.extend(("the documented design", _excerpt(source, n, min(n + 2, len(source.lines))))
+                              for n in range(1, len(source.lines) + 1))
+    candidates.sort(key=lambda item: peripheral(item[1].source.path)[0])
+    for name, excerpt in candidates + documented:
+        text = "\n".join(line for line in excerpt.text.split("\n") if not
+                         (name != "the documented design" and line.lstrip().startswith(("#", "//", "*"))))
+        for pattern, label, aliases in _CONSTRUCTS:
+            match = re.search(pattern, text)
+            if match is not None:
+                construct = label or match.group()
+                return DesignChoice(name, construct, aliases or (construct,), excerpt)
+        if excerpt.source.path.endswith(".py") and re.search(r"\{\s*['\"][^'\"]+['\"]\s*:", text):
+            return DesignChoice(name, "dictionary", ("dict", "dictionary"), excerpt)
+    return None
+
+
+def _test_count(repository):
+    coverage = repository.coverage
+    if coverage.get("omitted_sources") or coverage.get("tree_limit"):
+        return None, []
+    counts, citations = 0, []
+    for source in repository.sources:
+        path = PurePosixPath(source.path.casefold())
+        is_test = ("tests" in path.parts or "test" in path.parts or path.stem.startswith("test")
+                   or path.stem.endswith("test") or re.search(r"[_.](?:test|spec)$", path.stem))
+        if not is_test or not is_code(source.path):
+            continue
+        if path.suffix != ".py":
+            return None, []
+        try:
+            tree = ast.parse(source.text)
+        except (ValueError, SyntaxError, RecursionError):
+            return None, []
+        # Runtime expansion and aliases can make a static count misleading.
+        if re.search(r"\b(?:load_tests|parametrize|subTest|setattr|exec|TestSuite|addTest)\b", source.text):
+            return None, []
+        test_lines = []
+        for node in tree.body:
+            unittest_class = isinstance(node, ast.ClassDef) and any(
+                (isinstance(base, ast.Name) and base.id == "TestCase")
+                or (isinstance(base, ast.Attribute) and base.attr == "TestCase") for base in node.bases
+            )
+            members = node.body if unittest_class or (
+                isinstance(node, ast.ClassDef) and node.name.startswith("Test")) else [node]
+            prefix = "test" if unittest_class else "test_"
+            for member in members:
+                if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and member.name.startswith(prefix):
+                    test_lines.append(member.lineno)
+        if test_lines:
+            counts += len(test_lines)
+            citations.append(_excerpt(source, min(test_lines), max(test_lines)).evidence())
+    return (counts, citations) if citations else (None, [])
+
+
+def claim_results(claims, repository, build_status, run_status, repo, build):
+    results, audit = [], []
+    counts = _test_count(repository) if repository is not None else (None, [])
+    for claim in claims:
+        text = claim.text.strip().rstrip(".")
+        evidence = [{"type": "resume", "quote": claim.quote}]
+        verdict = "unverifiable"
+        atomic_count = _TEST_TOTAL.fullmatch(text)
+        count = atomic_count or _COUNT_CLAUSE.search(text)
+        if count and repository is not None:
+            observed, citations = counts
+            expected = int(count.group(1))
+            if observed is not None:
+                evidence.extend(citations)
+                if observed != expected:
+                    verdict = "contradicted"
+                elif atomic_count:
+                    verdict = "verified"
+            run_count = _recorded_test_count(build)
+            if run_count is not None:
+                actual, citation = run_count
+                evidence.append(citation)
+                # The runner observes executed tests, possibly a subset or an
+                # expansion. A matching run corroborates an atomic count. A
+                # mismatch in the log alone cannot invalidate static evidence.
+                if actual == expected and observed == actual and atomic_count:
+                    verdict = "verified"
+                elif actual == expected and observed not in {None, actual}:
+                    verdict = "unverifiable"
+                audit.append((f"Recorded test count for {claim.text}", actual, expected, verdict))
+            audit.append((f"Static test count for {claim.text}",
+                          "unavailable" if observed is None else observed, expected, verdict))
+        build_claim = re.fullmatch(r"(?:(?:the )?(?:project|code)\s+)?(builds?|compiles?|runs?)\s+"
+                                   r"(successfully|cleanly|without errors)", text, re.I)
+        if build_claim:
+            actual = run_status if build_claim.group(1).casefold().startswith("run") else build_status
+            if actual in {"success", "failure"}:
+                verdict = "verified" if actual == "success" else "contradicted"
+                evidence.append({"type": "build", "repo": repo})
+        if verdict == "unverifiable" and repository is not None:
+            technology = re.fullmatch(r"(?:uses|written in|built with|implemented in)\s+(.+)", text, re.I)
+            if technology:
+                target = technology.group(1).casefold()
+                match = _technology_evidence(repository.sources, target)
+                if match is not None:
+                    verdict = "verified"
+                    evidence.append(match)
+            languages = set(LANGUAGES.values()) - {"C", "Go", "Rust", "Shell"}
+            for language in sorted(languages | set(_FRAMEWORKS)):
+                if not _contains(text, language):
+                    continue
+                citation = _technology_evidence(repository.sources, language.casefold())
+                if citation is not None and citation not in evidence:
+                    evidence.append(citation)
+        results.append({"claim": claim.text, "status": verdict, "evidence": evidence})
+    return results, tuple(audit)
+
+
+def _recorded_test_count(build):
+    if build.get("status") != "success" or not build.get("build_log_path"):
+        return None
+    try:
+        with open(build["build_log_path"], encoding="utf-8", errors="replace") as log:
+            text = log.read(65537)
+    except OSError:
+        return None
+    if len(text) > 65536:
+        return None
+    totals = list(re.finditer(r"^Ran (\d{1,9}) tests? in \d+(?:\.\d+)?s\s*$", text, re.M))
+    if len(totals) != 1 or not re.search(r"\A\s*OK\s*(?:\n|$)", text[totals[0].end():]):
+        return None
+    return int(totals[0].group(1)), {"type": "build", "repo": build["repo"], "quote": totals[0].group().strip()}
+
+
+def _technology_evidence(sources, target):
+    module = next((item for name, item in _FRAMEWORKS.items() if name.casefold() == target), None)
+    dependencies = (re.compile(rf"(?:^\s*(?:from|import)\s+{module}\b|from\s*['\"]{module}['\"]"
+                               rf"|require\(\s*['\"]{module}['\"]\s*\))") if module else None)
+    for source in sources:
+        if not is_code(source.path):
+            continue
+        language = LANGUAGES.get(PurePosixPath(source.path).suffix.casefold(), "")
+        for number, line in enumerate(source.lines, 1):
+            if ((target == language.casefold() and line.strip() and not line.lstrip().startswith(("#", "//")))
+                    or (dependencies and not line.lstrip().startswith(("#", "//", "*"))
+                        and dependencies.search(line))):
+                return _excerpt(source, number, number).evidence()
+    return None
+
+
+def claim_terms_grounded(quote, hunk):
+    """Require a changed source token, beyond punctuation and common code words."""
+    if re.match(r"(?:the\s+)?(?:README|project documentation)\s+(?:says|states|describes|mentions|lists)\b",
+                quote, re.I):
+        return False
+    changed = terms(" ".join(hunk.changed)).keys() - {
+        "if", "else", "return", "true", "false", "null", "none", "int", "def", "let", "var", "const",
+        "public", "private", "final", "the", "for", "and", "not",
+    }
+    return bool(changed & terms(quote).keys())
