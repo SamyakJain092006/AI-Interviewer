@@ -46,8 +46,7 @@ class FlowTests(unittest.TestCase):
         self.judge = Judge()
 
     def start(self, mode="copilot"):
-        self.session = self.fixture.start(session=Interviewer(HybridWorker(self.judge)))
-        self.session.mode = mode
+        self.session = self.fixture.start(session=Interviewer(HybridWorker(self.judge)), mode=mode)
         return self.session
 
     def answer(self, text):

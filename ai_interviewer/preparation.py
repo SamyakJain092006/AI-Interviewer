@@ -13,6 +13,7 @@ from .general_questions import FUNCTION_SUFFIXES, peripheral
 from .ownership import Ownership, inspect_ownership, is_code
 from .repository import DiffExcerpt, GitReadError, HistoryScan, Snapshot, SourceFile, open_snapshot
 from .retrieval import SourceExcerpt
+from .resume_layout import match_blocks, pdf_links
 from .status_probe import StatusProbe, find_status_probe
 
 
@@ -23,7 +24,7 @@ _LINK = re.compile(
 # A link line can carry a short label: "GitHub: https://...".
 _LINK_LEAD = re.compile(r"(?:[A-Za-z ]{1,20}:\s*)?(?:\[|<|https?://|[\w-]+(?:\.[\w-]+)+/)", re.I)
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*$")
-_CLAIM = re.compile(r"^[-*•]\s+(.+)$")
+_CLAIM = re.compile(r"^[-*•–●○▪◦‣∙■➢➤]\s+(.+)$")
 _PROJECT_SECTIONS = {"projects", "personal projects", "selected projects", "technical projects"}
 _OTHER_SECTIONS = {
     "achievements", "activities", "awards", "certifications", "community", "education", "experience", "interests",
@@ -101,6 +102,7 @@ class ProjectMatch:
     match_reason: str = "unmatched"
     normalizations: tuple[str, ...] = ()
     possible_repo: str | None = None
+    stack: str = ""   # the lines under the title, where a résumé names languages and tools
 
 
 @dataclass
@@ -261,7 +263,26 @@ def _name_key(name: str) -> str:
     return " ".join(re.findall(r"[^\W_]+", name.casefold()))
 
 
-def match_projects(resume_text: str, repos: list[dict[str, str]]) -> list[ProjectMatch]:
+def match_projects(resume_text: str, repos: list[dict[str, str]], links: Collection[str] | None = None) -> list[ProjectMatch]:
+    """Match projects to repositories. `links`: the link targets of the résumé PDF, when it is at hand.
+
+    The strict reader of printed links comes first. The reader for other layouts replaces it only if it confirms more.
+    """
+    strict = _match_printed_links(resume_text, repos)
+    confirmed = sum(project.repo is not None for project in strict)
+    if links is None or confirmed == len(repos):
+        return strict
+    laid_out = match_blocks(resume_text, repos, links)
+    if sum(repo is not None for _, repo, _ in laid_out) <= confirmed:
+        return strict
+    urls = {repo["name"]: repo["url"] for repo in repos}
+    return [ProjectMatch(block.name if block else repo,
+                         tuple(ResumeClaim(text, quote) for text, quote in block.claims) if block else (),
+                         (urls[repo],) if repo else (), repo, reason,
+                         stack=block.stack if block else "") for block, repo, reason in laid_out]
+
+
+def _match_printed_links(resume_text: str, repos: list[dict[str, str]]) -> list[ProjectMatch]:
     """Match unambiguous URL pairs in two passes, in original résumé order."""
     known = [repo["url"] for repo in repos if repo["url"].strip()]
     projects = _resume_projects(resume_text, known)
@@ -496,7 +517,8 @@ def _overview(repository: PreparedRepository) -> tuple[str, list[dict]]:
                            "evidence": [{"type": "code", "repo": source.repo, "path": source.path,
                                          "start_line": 1, "end_line": len(source.lines)} for source in largest]})
     if repository.coverage["omitted_sources"]:
-        parts.append(f"{len(repository.coverage['omitted_sources'])} files were not read (size or type limits).")
+        omitted = len(repository.coverage["omitted_sources"])
+        parts.append(f"{omitted} file{' was' if omitted == 1 else 's were'} not read (size or type limits).")
     return " ".join(parts) or "The repository holds no readable source or README.", statements
 
 
@@ -528,9 +550,14 @@ def _history_evidence(priorities: dict[str, str], ownership) -> list[dict]:
             if re.search(r"\b(?:Git|version control|commits?)\b", requirement.partition(":")[0], re.I)]
 
 
+def no_build(build: dict) -> bool:
+    """Nothing recorded, or a command that does nothing: its exit code says nothing about the project."""
+    return "status" not in build or build.get("build_command", "").strip() in {"true", ":"}
+
+
 def _build_statements(build: dict) -> tuple[str, str, list[dict]]:
     status = build.get("status", "unknown")
-    if status == "unknown":
+    if status == "unknown" or no_build(build):   # the harness still wants the given status passed on
         return status, "unknown", []
     evidence = {"type": "build", "repo": build["repo"]}
     statements = [{"text": f"Build result: {status}.", "evidence": [evidence]}]
@@ -571,7 +598,8 @@ def timeline(repository: PreparedRepository) -> dict:
 def prepare(resume: dict, repos: list[dict], job_description: dict, build_results: list[dict]) -> Preparation:
     """Match, inspect and prioritize the résumé's projects using pinned local Git data."""
     resume_text = Path(resume["text_path"]).read_text(encoding="utf-8")
-    matches = match_projects(resume_text, repos)
+    links = pdf_links(resume.get("pdf_path"))
+    matches = match_projects(resume_text, repos, links)
     priorities = requirements(Path(job_description["path"]).read_text(encoding="utf-8"))
     builds = {item["repo"]: item for item in build_results}
     descriptors = {repo["name"]: repo for repo in repos}
@@ -603,7 +631,7 @@ def prepare(resume: dict, repos: list[dict], job_description: dict, build_result
         if repository is not None:
             overview, described = _overview(repository)
             statements = described + statements
-            ownership = inspect_ownership(repository, resume_text, descriptor["url"], match.claims)
+            ownership = inspect_ownership(repository, resume_text, descriptor["url"], match.claims, links)
             connections = requirement_links(priorities, repository.sources, wrote=ownership.wrote)
             priority, related = _priority_evidence(priorities, connections, ownership.wrote)
             statements.extend(related)
@@ -624,7 +652,7 @@ def prepare(resume: dict, repos: list[dict], job_description: dict, build_result
         brief = {
             "name": name, "repo": match.repo, "overview": overview,
             "relevance": f"Repository evidence for {priority[0]} must-have and {priority[1]} nice-to-have requirements.",
-            "build_status": build_status, "run_status": run_status,
+            "build_status": build_status, "run_status": run_status, "build_recorded": not no_build(build),
             "match_reason": match.match_reason, "normalizations": list(match.normalizations),
             "claims": claims,
             "statements": statements, "coverage": coverage,
@@ -635,5 +663,5 @@ def prepare(resume: dict, repos: list[dict], job_description: dict, build_result
             brief["possible_repo"] = match.possible_repo
         projects.append(PreparedProject(match, brief, repository, probe, priority,
                                         ownership, connections, claim_audit))
-    return Preparation(tuple(sorted(projects, key=lambda project: (-project.priority[0], -project.priority[1]))),
+    return Preparation(tuple(sorted(projects, key=lambda project: (-project.priority[0], -project.priority[1], project.repository is None))),
                        priorities, resume_text)

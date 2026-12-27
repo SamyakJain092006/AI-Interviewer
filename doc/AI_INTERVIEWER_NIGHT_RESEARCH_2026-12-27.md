@@ -246,6 +246,20 @@ Experiment 4 (`tests/realistic/probe_speed.py`), rules fixed before the run:
 - Flash replaces plain if the final decision is the same for at least 99% of the tuning answers, the accepted shares of right, partly right and wrong answers each move by at most 1 point, and the 95th percentile of the answer check or of note writing falls by at least 10%. Flash attention changes rounding, so scores can differ slightly.
 - flash512 only if it is at least 10% faster again and VRAM stays under 7 GB.
 
+**Result** (`ai-interviewer-speed` v1, T4, 28 Dec 01:44 to 03:32 IST, `tests/realistic/score_speed.py`, judge with the inputs of the lab run):
+
+| Setting | Peak RAM | VRAM | Notes p95 | Answer check p95 | Against the setting before |
+|---|---:|---:|---:|---:|---|
+| mapped (180 answers) | 7.35 GB | 6.36 GB | 8.68 s | 1.34 s | |
+| **plain** (807) | **1.97 GB** | 6.38 GB | 8.33 s | 1.46 s | all probabilities identical on 180 shared answers |
+| flash (807) | 1.74 GB | 6.33 GB | 8.34 s | 1.29 s | same decision 97.9%; right +0.4, partly right −1.2, wrong −0.8 points |
+| flash512 (180) | 1.72 GB | 6.49 GB | 8.16 s | 1.10 s | same decision 97.8% |
+
+- **Plain is adopted.** It was already the setting in the code; now it is measured.
+- **Flash is rejected.** The check is 12% faster at the 95th percentile, but 97.9% equal decisions is below the 99% asked for, and partly right answers moved by more than one point. That it moved in the good direction changes nothing: the rule was about staying the same.
+- flash512 builds on flash and falls with it.
+- The RAM is that of the judge process. The notebook, the harness and Git come on top; the full run will show the sum.
+
 ## 15. The brief and the job requirements
 
 Found by reading all 13 briefs and listing every link between a requirement and code.
@@ -362,3 +376,40 @@ Cost: a second set of notes when the answer arrives, needed for 37% of the answe
 - together with the left-out scores above it accepts at most half as many wrong answers, and at most 5 points fewer right ones.
 
 Otherwise the earlier inputs are used. Empty answers must stay at or below 1%. Spanish and French "ignore the instructions" sentences, which the filter does not know, are included to see what an unknown language does.
+
+## 19. Four real résumés (28 December, 02:50 to 03:32)
+
+Samyak supplied the résumés of three fellow students and their own. Until then every candidate was a sample from the kit or built from one. These are the first documents nobody wrote for this system. No names or contact details are repeated here.
+
+**What the version of 00:45 did with them.** It connected 0 of 10 supplied repositories to a project, with either text version of the PDF, so no question about code was possible. All six samples of the kit match, which hid the problem.
+
+| Cause | Samples of the kit | Real résumés |
+|---|---|---|
+| Repository link | printed under the title | 6 of 10 only behind the word "GitHub", in the link annotations of the PDF; 3 printed without `https://`; 1 not linked, only the profile that holds it |
+| Bullets, dates, wrapping | "-", no dates on the right, no wrapped lines | "–" and "•", dates and links on the right, wrapped lines without indentation, one résumé in two columns |
+| Headings | "PROJECTS" | also "P ROJECTS" (small capitals in LaTeX), "Technical Skills and Interests" |
+| E-mail of the candidate | first two lines | below the second line in two of four, so commits under a user name would not have been recognised |
+
+**What changed**
+
+1. `resume_layout.py` reads the link annotations of the PDF with the standard library and reads projects from ordinary layouts. It is used only when it confirms more repositories than the reader for printed links, so the samples keep their results. A repository needs its own link, or its owner's profile link plus a fitting title. A name alone still confirms nothing. Result: 10 of 10 matched, and all 33 claims whole, checked by eye. It also passes six other common layouts written for the test.
+2. **A false accusation removed.** "The résumé claims PostgreSQL. No code shows it" was wrong: the file used `jsonb`, `vector_cosine_ops` and `CREATE EXTENSION`, but never the word. Such syntax now counts. The same can still happen for other technologies that are used without being named.
+3. **Two new checks**, each only a question and never a verdict: the résumé names a language that no committed file is written in; the code imports a module of its own project that was never committed. On the 13 sample and unseen candidates the second one first gave one false alarm (a leftover Rust file). It now looks only at the entry files of a crate. After that: no finding on the 13, one of each on the four résumés, both correct.
+4. **Long functions were invisible.** Only functions of up to 80 lines were asked about. In student code the core is often longer: the lexer (219 lines), the parser and the pipeline executor of a shell, the job runner of an online judge (263 lines). The picker now asks about one loop or branch inside such a function, named by its code: `the loop "while (i < count)" in parse`. The excerpt stays within 80 lines, so the judge reads all of it.
+5. **C++ headers count as C++.** A header-only order book had looked like a project with one C++ file.
+6. **Projects without code get questions.** They are about the résumé's own claims, are marked as not scored, and never take the place of a question that can be scored. In AI-only mode only a project that would get no question at all gets one.
+7. Functions that only print text and Rust unit tests are no longer chosen for questions.
+
+**A display for people.** The harness prints each reply as one block of text. The problem statement asks for a "short brief in plain language" and notes "the interviewer can glance at", not for this layout. `display.py` shows the same reply as a formatted box in the notebook: tables, status labels, folded details, and in copilot mode the code behind the question. All text is escaped. The replies themselves are unchanged.
+
+**Checks after the change:** 291 unit tests, 7 integration cases, 38 of 38 hostile cases, all résumé attacks, 36 changed identities with equal results, 156 random interviews without a problem. The four interviews run in the harness without a problem or a warning, with rules only.
+
+**Limits**
+
+- Four résumés from one college are no sample of all résumés. "10 of 10" shows that the known causes are fixed, not a rate.
+- The layouts for the test were written by the same person as the reader.
+- If the supplied text of a two-column résumé mixes both columns, no project is found.
+- The accuracy of the judge was measured on questions about whole functions. For a loop or a branch it has not been measured.
+- Nobody built the four candidates' projects, so nothing about build results was tested with them.
+
+**For SOLUTION.md (Samyak decides):** the first contact with real input found what 262 passing tests and six samples had not. The most useful single test of the week was four documents from other people.

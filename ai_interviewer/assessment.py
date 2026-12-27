@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 import re
 
-from .general_questions import MIN_BODY_LINES, enclosing_function, function_pool, peripheral, weak_name
+from .general_questions import MIN_BODY_LINES, enclosing_function, function_pool, is_part, mostly_prints, peripheral, weak_name
 from .ownership import is_code
 from .retrieval import SourceExcerpt, terms
 
@@ -13,6 +13,7 @@ from .retrieval import SourceExcerpt, terms
 LANGUAGES = {".py": "Python", ".java": "Java", ".cs": "C#", ".js": "JavaScript", ".mjs": "JavaScript",
              ".cjs": "JavaScript", ".ts": "TypeScript", ".tsx": "TypeScript", ".jsx": "JavaScript",
              ".go": "Go", ".rs": "Rust", ".kt": "Kotlin", ".rb": "Ruby", ".c": "C", ".cc": "C++", ".cpp": "C++", ".cxx": "C++",
+             ".hpp": "C++", ".hh": "C++", ".hxx": "C++",
              ".sql": "SQL", ".html": "HTML", ".css": "CSS", ".sh": "Shell"}
 _REQUIREMENT_PATTERNS = (
     (r"\b(?:testing|unit tests?|automated tests?)\b",
@@ -166,17 +167,20 @@ def requirement_links(priorities, sources, *, avoid=frozenset(), wrote=lambda ex
                 inside = [function for number, line in enumerate(source.lines, 1) if re.search(r"\btest\w*\s*\(", line)
                           and (function := enclosing_function(source, number + 2)) and function.name.casefold().startswith("test")]
             free = [function for function in inside if (source.path, function.excerpt.first) not in avoid]
-            named += [function.excerpt for function in free]
+            named += [((weak_name(function.name), is_part(function.name)), function.excerpt) for function in free]
             if marked and requirement not in linked and not avoid:
                 line = marked[0]
                 linked[requirement] = _excerpt(source, max(1, line - 2), min(len(source.lines), line + 3))
-        if named and not any(map(wrote, named)):
+        if named and not any(wrote(excerpt) for _, excerpt in named):
             # In a team project: any function of the candidate's own that shows the same thing.
-            named += [function.excerpt for source in ordered for function in function_pool(source, min_lines=MIN_BODY_LINES)
+            named += [((weak_name(function.name), is_part(function.name)), function.excerpt) for source in ordered for function in function_pool(source, min_lines=MIN_BODY_LINES)
                       if wrote(function.excerpt) and (source.path, function.excerpt.first) not in avoid
                       and demonstrates(requirement, source.path, "\n".join(   # with its signature
                           source.lines[max(0, function.excerpt.first - 3):function.excerpt.last]))]
-        named.sort(key=lambda excerpt: not wrote(excerpt))
+        # A whole function before a part of a longer one, and both before a part of main().
+        named.sort(key=lambda item: (not wrote(item[1]), item[0]))
+        fallback = named[0][1] if named and any(named[0][0]) else None
+        named = [] if fallback else [excerpt for _, excerpt in named]
         if named:
             # The first function with enough in it to explain, else the first one.
             linked[requirement] = next((excerpt for excerpt in named if wrote(excerpt) == wrote(named[0])
@@ -192,9 +196,10 @@ def requirement_links(priorities, sources, *, avoid=frozenset(), wrote=lambda ex
 
         def rank(function):
             excerpt = function.excerpt
-            return (not wrote(excerpt), peripheral(excerpt.source.path)[0], weak_name(function.name),
+            return (not wrote(excerpt), peripheral(excerpt.source.path)[0], weak_name(function.name), is_part(function.name),
                     excerpt.last - excerpt.first + 1 < MIN_BODY_LINES,
-                    -len(wanted & terms(f"{function.name} {excerpt.text}").keys()),
+                    mostly_prints(excerpt), -len(wanted & terms(f"{function.name} {excerpt.text}").keys()),
+                    -(min(excerpt.last - excerpt.first + 1, 30) // 6),   # among equals, one with more to explain
                     excerpt.source.path, excerpt.first)
 
         function = min((function for source in available for function in function_pool(source, min_lines=1)
@@ -206,8 +211,10 @@ def requirement_links(priorities, sources, *, avoid=frozenset(), wrote=lambda ex
             enough = 2 if sum(shown.values()) < 4 else 1
             function = min((function for function, lines in shown.items() if lines >= enough),
                            key=lambda function: (*rank(function)[:3], -shown[function], *rank(function)[3:]), default=None)
-        if function is not None:
+        if function is not None and not (fallback and weak_name(function.name)):
             linked[requirement] = function.excerpt
+        elif fallback is not None:
+            linked[requirement] = fallback
         elif available and not avoid:
             linked[requirement] = _excerpt(available[0], 1, min(12, len(available[0].lines)))
     return linked
@@ -304,8 +311,8 @@ def design_choice(project, functions):
             documented.extend(("the documented design", _excerpt(source, n, min(n + 2, len(source.lines))))
                               for n in range(1, len(source.lines) + 1))
     wrote = project.ownership.wrote if project.ownership is not None else lambda excerpt: True
-    chosen.sort(key=lambda item: (not wrote(item[1]), peripheral(item[1].source.path)[0]))
-    others.sort(key=lambda item: (not wrote(item[1]), peripheral(item[1].source.path)[0]))
+    chosen.sort(key=lambda item: (not wrote(item[1]), peripheral(item[1].source.path)[0], is_part(item[0])))
+    others.sort(key=lambda item: (not wrote(item[1]), peripheral(item[1].source.path)[0], is_part(item[0])))
     # The candidate's own code first, even when a teammate's function was chosen for another question.
     chosen, others = [item for item in chosen if wrote(item[1])], [item for item in chosen if not wrote(item[1])] + others
     others.sort(key=lambda item: not wrote(item[1]))

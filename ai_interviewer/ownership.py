@@ -13,6 +13,7 @@ from urllib.parse import unquote, urlsplit
 
 from .general_questions import FUNCTION_SUFFIXES, peripheral
 from .repository import GitReadError
+from .resume_layout import contact_lines, link_key
 
 BLAME_SECONDS = 30.0
 BLAME_FILES = 200
@@ -244,7 +245,8 @@ class Ownership:
             text += f" The work was committed on {len(days)} days between {days[0]} and {days[-1]}."
         cited = (self.matched or self.possible or self.commits)[:2]
         return {"text": text.replace("All 1 commits carry", "The only commit carries")
-                .replace("None of the 1 commits carries", "The only commit does not carry"), "evidence": self.commit_evidence(cited)}
+                .replace("None of the 1 commits carries", "The only commit does not carry")
+                .replace("All 2 commits", "Both commits"), "evidence": self.commit_evidence(cited)}
 
     def negative_history(self):
         return (self.material and self.identity_known and not self.possible and self.complete_history and self.complete_blame
@@ -350,7 +352,25 @@ def _plain_name(text):
     return " ".join(text.split(",", 1)[0].split())
 
 
-def inspect_ownership(repository, resume_text, url, claims):
+def contact(resume_text, links=()):
+    """(name, e-mails, profile aliases) from the top of the résumé. `links`: the link targets of its PDF."""
+    header = contact_lines(resume_text)
+    # In a laid-out résumé the phone number can stand on the right of the name.
+    first = re.split(r"\s{3,}", header[0].strip(), maxsplit=1)[0] if header else ""
+    name = _plain_name(re.sub(r"^\s*#+\s*", "", first).split("|", 1)[0])
+    text = "\n".join(header)
+    emails = {item.casefold() for item in _EMAIL.findall(text)}
+    if not emails:   # an icon can hide the address; several hidden addresses could belong to referees
+        hidden = {link[7:].split("?", 1)[0].casefold() for link in links if link.casefold().startswith("mailto:")}
+        emails = {item for item in hidden if _EMAIL.fullmatch(item)} if len(hidden) == 1 else set()
+    aliases = {_identity_key(item) for item in _PROFILE.findall(text)}
+    # github.com/someone, but not github.com/someone/project
+    aliases.update(_identity_key(key.split("/")[1]) for link in links if (key := link_key(link)) and key.count("/") == 1)
+    aliases.update(_identity_key(email.split("@", 1)[0]) for email in emails)
+    return name, emails, aliases
+
+
+def inspect_ownership(repository, resume_text, url, claims, links=()):
     snapshot = repository.snapshot
     complete_history = repository.history.complete
     try:
@@ -358,13 +378,8 @@ def inspect_ownership(repository, resume_text, url, claims):
     except GitReadError:
         commits = repository.history.commits
         complete_history = False
-    header = "\n".join(line for line in resume_text.splitlines() if line.strip()).split("\n")[:2]
-    name = _plain_name(re.sub(r"^\s*#+\s*", "", header[0]).split("|", 1)[0]) if header else ""
+    name, emails, aliases = contact(resume_text, links)
     name_key = _identity_key(name) if re.fullmatch(r"[^@|:/]+", name) and len(name.split()) >= 2 else ""
-    contact = " ".join(header)
-    emails = {item.casefold() for item in _EMAIL.findall(contact)}
-    aliases = {_identity_key(item) for item in _PROFILE.findall(contact)}
-    aliases.update(_identity_key(email.split("@", 1)[0]) for email in emails)
     try:
         parts = urlsplit(url).path.strip("/").split("/")
         owner = _identity_key(unquote(parts[-2])) if len(parts) >= 2 else ""

@@ -1,8 +1,8 @@
 """Make a candidate folder for the harness from your own resume, job description and local Git repositories.
 
-Usage: python3 submission/make_candidate.py OUT_FOLDER RESUME.pdf JOB.md REPO_FOLDER [REPO_FOLDER ...]
+Usage: python3 submission/make_candidate.py OUT_FOLDER RESUME.pdf|RESUME.docx JOB.md REPO_FOLDER [REPO_FOLDER ...]
 Only committed work on the current branch goes in. Nothing is built or run: the build result says so.
-Needs git and pdftotext.
+Needs git and pdftotext, and LibreOffice for a .docx file.
 """
 
 import json
@@ -31,8 +31,15 @@ def main(out, resume, job, *repos):
     if not repos:
         raise SystemExit("give at least one repository folder")
     (out / "repos").mkdir(parents=True)
-    shutil.copyfile(resume, out / "resume.pdf")
-    subprocess.run(["pdftotext", "-layout", str(resume), str(out / "resume.txt")], check=True)
+    if Path(resume).suffix.lower() == ".docx":
+        with tempfile.TemporaryDirectory() as scratch:
+            source = shutil.copyfile(resume, Path(scratch) / "resume.docx")
+            subprocess.run(["soffice", "--headless", "--convert-to", "pdf", "--outdir", scratch, str(source)], check=True, capture_output=True)
+            shutil.copyfile(Path(scratch) / "resume.pdf", out / "resume.pdf")
+    else:
+        shutil.copyfile(resume, out / "resume.pdf")
+    # Reading order, not page layout: a layout copy mixes the lines of two columns.
+    subprocess.run(["pdftotext", str(out / "resume.pdf"), str(out / "resume.txt")], check=True)
     if not (out / "resume.txt").read_text().strip():
         raise SystemExit("the PDF has no text (a scan?); export it from an editor instead")
     shutil.copyfile(job, out / "job_description.md")

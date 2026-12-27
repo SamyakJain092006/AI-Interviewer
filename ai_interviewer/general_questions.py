@@ -13,6 +13,10 @@ from .retrieval import SourceExcerpt, terms
 
 MIN_BODY_LINES = 5
 MAX_BODY_LINES = 80
+# A longer function is too much for one question and for the judge's prompt. Its loops and branches of this size are
+# asked about instead.
+PART_LINES = (6, MAX_BODY_LINES)
+MAX_PARTS = 8
 FUNCTIONS_PER_PROJECT = 3
 
 _NAME = r"[A-Za-z_$][\w$]*"
@@ -109,8 +113,76 @@ def peripheral(path):
                  or file.stem.startswith(_PERIPHERAL_STEMS)), path)
 
 
+def is_part(name):
+    """A loop or branch inside a long function, as _part_name writes it."""
+    return name.startswith("the ") and '"' in name
+
+
 def weak_name(name):
+    if is_part(name):
+        name = name.rpartition('" in ')[2]
     return _WEAK_NAME.match(name.rpartition("::")[2]) is not None
+
+
+def _part_name(kind, header, function):
+    """The loop "while (i < count)" in parse_tokens. Named by its code, which its author remembers better than a line."""
+    header = " ".join(header.split()).rstrip(" {:").replace('"', "'")
+    if len(header) > 70:
+        header = header[:69].rsplit(" ", 1)[0] + "…"
+    noun = "loop" if kind in {"for", "while", "loop"} else "branch" if kind == "if" else "block"
+    return f'the {noun} "{header}" in {function}'
+
+
+def _outermost(parts):
+    """Of nested parts the largest that fits, in reading order."""
+    low, high = PART_LINES
+    fitting = sorted((part for part in parts if low <= part[2] - part[1] + 1 <= high), key=lambda part: (part[1], -part[2]))
+    chosen = []
+    for part in fitting:
+        if not chosen or part[1] > chosen[-1][2]:
+            chosen.append(part)
+    return chosen[:MAX_PARTS]
+
+
+def _python_parts(source, lines, function):
+    parts = []
+    for node in ast.walk(function):
+        kind = {ast.For: "for", ast.AsyncFor: "for", ast.While: "while", ast.If: "if"}.get(type(node))
+        header = lines[node.lineno - 1].strip() if kind else ""
+        if not kind or not header.endswith(":") or not re.match(r"(?:async\s+for|for|while|if)\b", header):
+            continue
+        inner = min((child for child in ast.walk(node) if isinstance(child, ast.If) and child is not node),
+                    key=lambda child: (child.lineno, child.col_offset), default=None)
+        parts.append((_part_name(kind, header, function.name), node.lineno, node.end_lineno,
+                      ast.get_source_segment(source.text, inner.test) if inner else ""))
+    return _outermost(parts)
+
+
+_PART = re.compile(r"\b(for|while|if|switch|match|loop)\b")
+
+
+def _braced_parts(code, original, pairs, newlines, function, start, stop, bare):
+    parts = []
+    for match in _PART.finditer(code, start, stop):
+        kind, place = match[1], match.end()
+        while place < stop and code[place].isspace():
+            place += 1
+        if not bare or code[place:place + 1] == "(" and kind != "match":
+            end = pairs.get(place)
+            opening = -1 if end is None else end + 1
+            while 0 <= opening < stop and code[opening].isspace():
+                opening += 1
+            if bare and code[opening:opening + 1] != "{":   # Go and Rust: "if (a) && b {"
+                opening = code.find("{", place, stop)
+        else:
+            opening = code.find("{", match.end(), stop)
+        closing = pairs.get(opening) if opening >= 0 and code[opening:opening + 1] == "{" else None
+        if closing is None or closing > stop or opening - match.start() > 300:
+            continue
+        first, last = bisect_right(newlines, match.start()) + 1, bisect_right(newlines, closing) + 1
+        parts.append((_part_name(kind, original[match.start():opening], function), first, last,
+                      _brace_condition(code, original, pairs, opening + 1, closing, bare)))
+    return _outermost(parts)
 
 
 def _python_bodies(source, lines, min_lines):
@@ -124,6 +196,8 @@ def _python_bodies(source, lines, min_lines):
         if not _PYTHON.match(lines[node.lineno - 1]):
             continue
         first, last = node.body[0].lineno, node.end_lineno
+        if last - first + 1 > MAX_BODY_LINES:
+            yield from _python_parts(source, lines, node)
         if not min_lines <= last - first + 1 <= MAX_BODY_LINES:
             continue
         branch = min((child for child in ast.walk(node) if isinstance(child, ast.If)),
@@ -193,6 +267,8 @@ def _braced_bodies(source, suffix, min_lines):
             continue
         first = bisect_right(newlines, start) + 1
         last = bisect_right(newlines, stop) + 1
+        if last - first + 1 > MAX_BODY_LINES:
+            yield from _braced_parts(code, original, pairs, newlines, name, start, closing, suffix in {".go", ".rs"})
         if min_lines <= last - first + 1 <= MAX_BODY_LINES:
             condition = _brace_condition(code, original, pairs, start, closing, suffix in {".go", ".rs"})
             yield name, first, last, condition
@@ -230,6 +306,8 @@ def function_pool(source, *, min_lines=MIN_BODY_LINES):
     if any("\r" in line for line in lines):
         return
     for name, first, last, condition in _bodies(source, min_lines):
+        if path.suffix == ".rs" and any(re.search(r"#\[[\w:]*test\b", line) for line in lines[max(0, first - 5):first]):
+            continue   # Rust keeps unit tests next to the code
         excerpt = SourceExcerpt(source, first, last, "\n".join(lines[first - 1:last]))
         yield Function(name, " ".join((condition or "").split()), excerpt)
 
@@ -244,6 +322,15 @@ def _whole_script(sources):
     source = min(scripts, key=lambda item: (peripheral(item.path)[0], -len(item.lines), item.path))
     last = min(len(source.lines), MAX_BODY_LINES)
     return [Function("the script", "", SourceExcerpt(source, 1, last, "\n".join(source.lines[:last])))]
+
+
+_PRINTS = re.compile(r"^\s*(?:\w+(?:\.|::|->))*(?:e?print(?:ln|f)?!?|fprintf|fputs|puts|echo|write_?line|console\.\w+|cout\b)\W", re.I)
+
+
+def mostly_prints(excerpt):
+    """A help text or a banner. There is nothing in it to explain."""
+    lines = [line for line in excerpt.text.splitlines() if re.search(r"\w", line)]
+    return bool(lines) and 2 * sum(bool(_PRINTS.match(line)) for line in lines) > len(lines)
 
 
 def select_functions(preparation, *, max_pairs, reserved_questions=()):
@@ -263,7 +350,7 @@ def select_functions(preparation, *, max_pairs, reserved_questions=()):
         def rank(function):
             excerpt = function.excerpt
             overlap = query & terms(f"{function.name} {excerpt.text}").keys()
-            return (not wrote(excerpt), peripheral(excerpt.source.path)[0], weak_name(function.name), -len(overlap),
+            return (not wrote(excerpt), peripheral(excerpt.source.path)[0], weak_name(function.name), mostly_prints(excerpt), -len(overlap),
                     excerpt.source.path, excerpt.first)
 
         functions = sorted((function for source in project.repository.sources

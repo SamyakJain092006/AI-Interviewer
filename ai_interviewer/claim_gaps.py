@@ -14,24 +14,25 @@ import json
 from pathlib import PurePosixPath
 import re
 
-from .ownership import MAJORITY, _MATERIAL, _identity_key, _plain_name, compare_names
+from .ownership import MAJORITY, _MATERIAL, _identity_key, _plain_name, compare_names, contact
+from .preparation import ResumeClaim
 from .repository import GitReadError
 from .retrieval import SourceExcerpt
 
 # name in the résumé -> what any use of it leaves in a repository
 _IN_CODE = {
     "Redis": r"redis|jedis|lettuce", "JWT": r"jwt|jsonwebtoken|json web token|jose", "OAuth": r"oauth", "GraphQL": r"graphql|gql",
-    "gRPC": r"grpc", "Kafka": r"kafka", "RabbitMQ": r"rabbit|amqp|pika", "Celery": r"celery", "MongoDB": r"mongo",
-    "PostgreSQL": r"postgres|psycopg|pgx|'pg'|\"pg\"", "MySQL": r"mysql|mariadb", "SQLite": r"sqlite", "Firebase": r"firebase|firestore",
+    "gRPC": r"grpc|tonic", "Kafka": r"kafka|sarama", "RabbitMQ": r"rabbit|amqp|pika|lapin", "Celery": r"celery", "MongoDB": r"mongo",
+    "PostgreSQL": r"postgres|psycopg|asyncpg|pgx|pgvector|'pg'|\"pg\"|\bjsonb\b|\btimestamptz\b|plpgsql|::text|vector_(cosine|l2|ip)_ops|\bbigserial\b", "MySQL": r"mysql|mariadb", "SQLite": r"sqlite", "Firebase": r"firebase|firestore",
     "Elasticsearch": r"elastic", "Cassandra": r"cassandra", "DynamoDB": r"dynamo", "Neo4j": r"neo4j", "Supabase": r"supabase",
     "Prisma": r"prisma", "SQLAlchemy": r"sqlalchemy", "Hibernate": r"hibernate|javax\.persistence|jakarta\.persistence",
-    "WebSocket": r"websocket|socket\.io|ws://|wss://", "WebRTC": r"webrtc|rtcpeer", "Socket.IO": r"socket\.?io", "bcrypt": r"bcrypt",
+    "WebSocket": r"websocket|tungstenite|socket\.io|ws://|wss://", "WebRTC": r"webrtc|rtcpeer", "Socket.IO": r"socket\.?io", "bcrypt": r"bcrypt",
     "React": r"react", "Angular": r"angular", "Vue": r"vue", "Svelte": r"svelte", "Next.js": r"next", "Redux": r"redux",
     "Tailwind": r"tailwind", "Express": r"express", "Flask": r"flask", "Django": r"django", "FastAPI": r"fastapi",
     "Spring Boot": r"springframework|spring-boot", "Spring": r"spring", "TensorFlow": r"tensorflow", "PyTorch": r"torch", "Keras": r"keras",
     "scikit-learn": r"sklearn|scikit", "OpenCV": r"cv2|opencv", "pandas": r"pandas", "NumPy": r"numpy", "Spark": r"spark",
     "Airflow": r"airflow", "LangChain": r"langchain", "OpenAI": r"openai", "Hugging Face": r"transformers|hugging", "Stripe": r"stripe",
-    "OpenMP": r"omp", "MPI": r"mpi", "CUDA": r"cuda", "OpenGL": r"opengl|glfw|glad|glut", "Protobuf": r"proto",
+    "OpenMP": r"omp", "MPI": r"mpi", "CUDA": r"cuda", "OpenGL": r"opengl|glfw|glad|glut", "Protobuf": r"proto|prost",
     "Selenium": r"selenium", "Cypress": r"cypress", "Playwright": r"playwright", "Jest": r"jest", "pytest": r"pytest",
     "JUnit": r"junit", "Docker Compose": r"services:", "Docker": r"^\s*FROM\s|docker",
 }
@@ -74,7 +75,7 @@ _CONCEDED = re.compile(
 
 @dataclass(frozen=True)
 class ClaimGap:
-    kind: str                # planned, absent, open, credit, team or figure
+    kind: str                # planned, absent, open, credit, team, figure, language or missing
     topics: tuple[str, ...]
     claims: tuple            # the ResumeClaim objects it concerns
     text: str                # one plain sentence for the brief
@@ -93,7 +94,8 @@ class ClaimGap:
         place = self.excerpt.source.path if self.excerpt is not None else "the repository"
         return {"planned": f"{place} lists {topics} as not done", "absent": f"no trace of {topics}", "open": f"nothing supplied shows {topics}",
                 "credit": f"{place} names {topics} as {'the copyright holder' if _PROSE.search(place) else 'its author'}", "team": "teammates committed most of a claimed part",
-                "figure": f"nothing supplied shows the figure \"{topics}\""}[self.kind]
+                "figure": f"nothing supplied shows the figure \"{topics}\"", "language": f"the résumé lists {topics}, the code is {self.raw}",
+                "missing": f"{place} uses {topics}, which is not committed"}[self.kind]
 
     def questions(self, project):
         topics = _join(self.topics)
@@ -108,6 +110,13 @@ class ClaimGap:
         if self.kind == "figure":
             return (f"Your résumé gives the figure \"{topics}\" for {project}. How did you measure it, on what machine and with what input?",
                     f"What would someone have to run in {project} to see \"{topics}\" for themselves?")
+        if self.kind == "language":
+            return (f"Your résumé lists {topics} for {project}, but the repository is written in {self.raw}. Is this the same project, and which parts did you write?",
+                    f"What would be hardest about moving {project} from {self.raw} to {self.topics[0]}?")
+        if self.kind == "missing":
+            place = self.excerpt.source.path
+            return (f"In {project}, {place} uses {topics}, which is not in the repository. What does it contain, and where is it now?",
+                    f"Take one part of {self.topics[0]} that you wrote. How does it work, step by step?")
         found = (f"{self.excerpt.source.path} lists {'it' if len(self.topics) == 1 else 'them'} as not done yet"
                  if self.kind == "planned" else "I could not find it in the repository" if len(self.topics) == 1
                  else "I could not find them in the repository")
@@ -124,6 +133,10 @@ class ClaimGap:
             return (f"The candidate's account is recorded. {self.raw}, so the history alone does not show this part as theirs.")
         if self.kind == "figure":
             return f"The candidate's account is recorded. No committed file or build result shows the figure \"{topics}\"."
+        if self.kind == "language":
+            return f"The candidate's account is recorded. The résumé lists {topics}, and the repository is written in {self.raw}."
+        if self.kind == "missing":
+            return f"The candidate's account is recorded. {self.excerpt.source.path} uses {topics}, which is not committed, so the code cannot confirm it."
         if _CONCEDED.search(answer):
             return f"The candidate says this part is not built, which agrees with the repository. The résumé claims {topics}."
         named = next((path for path in sorted(paths, key=len, reverse=True)
@@ -141,7 +154,9 @@ class ClaimGap:
                 "open": f"The résumé claims {_join(self.topics)}, and {project} does not show {'it' if len(self.topics) == 1 else 'them'}.",
                 "team": f"The résumé claims a part of {project} that other people mostly committed.",
                 "credit": f"{project} names someone else as its author, so this asks what the candidate wrote.",
-                "figure": "The résumé gives a measured figure that nothing supplied can confirm."}[self.kind]
+                "figure": "The résumé gives a measured figure that nothing supplied can confirm.",
+                "language": f"The résumé and the repository of {project} name different languages.",
+                "missing": f"The code of {project} depends on a part that is not committed."}[self.kind]
 
 
 def _join(items):
@@ -242,9 +257,8 @@ def _technology_gaps(project, claims, excerpt_for):
 
 def candidate_names(resume_text, urls):
     """The name on the résumé, the e-mail alias and the account that holds the repository."""
-    header = [line for line in resume_text.splitlines() if line.strip()][:2]
-    name = _plain_name(re.sub(r"^\s*#+\s*", "", header[0]).split("|", 1)[0]) if header else ""
-    emails = re.findall(r"([\w.+-]+)@", " ".join(header))
+    name, emails, _ = contact(resume_text)
+    emails = sorted(email.split("@", 1)[0] for email in emails)
     owners = [parts[-2] for url in urls if len(parts := url.rstrip("/").split("/")) >= 2]
     return [name, *emails, *owners]
 
@@ -441,6 +455,95 @@ def _build_text(build):
     return text
 
 
+_LANGUAGE_NAMES = {".py": "Python", ".rs": "Rust", ".go": "Go", ".java": "Java", ".kt": "Kotlin", ".cs": "C#", ".rb": "Ruby",
+                   ".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript", ".ts": "TypeScript", ".tsx": "TypeScript",
+                   ".c": "C", ".cc": "C++", ".cpp": "C++", ".cxx": "C++", ".hpp": "C++", ".hh": "C++", ".hxx": "C++", ".ipynb": "Python"}
+
+
+def _language_gap(project):
+    """The line under the project's title names only languages that no committed file is written in."""
+    stack = getattr(project.match, "stack", "")
+    named = [name for name in dict.fromkeys(_LANGUAGE_NAMES.values())
+             if re.search(rf"(?<![\w+#.-]){re.escape(name)}(?:\d\d)?(?![\w+#-]|\.\w)", stack)]
+    paths, limit = project.repository.snapshot.source_paths()
+    written = [path for path in paths if PurePosixPath(path.casefold()).suffix in _LANGUAGE_NAMES]
+    used = list(dict.fromkeys(_LANGUAGE_NAMES[PurePosixPath(path.casefold()).suffix] for path in written))
+    # C and C++ share headers and are often named for each other.
+    if limit is not None or not named or not used or set(named) & set(used) or {"C", "C++"} & set(named) and {"C", "C++"} & set(used):
+        return None
+    source = next((source for source in project.repository.sources if source.path in written and source.lines), None)
+    if source is None:
+        return None
+    line = next(index for index, text in enumerate(source.lines, 1) if text.strip()) if any(text.strip() for text in source.lines) else 1
+    quote = next(row for row in stack.splitlines() if re.search(rf"(?<![\w+#.-]){re.escape(named[0])}", row)).strip()
+    return ClaimGap("language", tuple(named), (ResumeClaim(quote, quote),), f"The résumé lists {_join(named)} for this project (\"{_short(quote)}\"), and the repository is "
+                    f"written in {_join(used)}. It may be a rewrite or another project, so ask.",
+                    SourceExcerpt(source, line, line, source.lines[line - 1]), _join(used))
+
+
+# How code names another file of the same project. Only paths that can point nowhere else are looked at.
+_LOCAL_IMPORT = {".js": r"""(?:from|require\(|import)\s*['"](\.{1,2}/[^'"]+)['"]""", ".go": r'^\s*(?:import\s+)?(?:[\w.]+\s+)?"([^"]+)"\s*$',
+                 ".rs": r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;"}
+_LOCAL_IMPORT.update(dict.fromkeys((".jsx", ".ts", ".tsx", ".mjs"), _LOCAL_IMPORT[".js"]))
+_MADE_BY_TOOLS = re.compile(r"generated|\bgen\b|\.pb|_pb2?|dist|build|out/|target|\.d$|config|version|bindings", re.I)
+
+
+def _missing_gap(project):
+    """A module that the committed code imports from its own project and that is not committed."""
+    paths, limit = project.repository.snapshot.source_paths()
+    if limit is not None:
+        return None
+    known, folders = {path.casefold() for path in paths}, {parent.as_posix().casefold() for path in paths for parent in PurePosixPath(path).parents}
+    module = next((match[1] for source in project.repository.sources if PurePosixPath(source.path).name == "go.mod"
+                   and (match := re.search(r"(?m)^module\s+(\S+)", source.text))), project.repository.snapshot.repo)
+    if "go.mod" in known and module == project.repository.snapshot.repo:
+        try:   # go.mod is no source file for the questions, but it names the module
+            text = project.repository.snapshot.read_source("go.mod").text
+        except (GitReadError, AttributeError):
+            return None
+        module = match[1] if (match := re.search(r"(?m)^module\s+(\S+)", text)) else module
+    for source in project.repository.sources:
+        file = PurePosixPath(source.path)
+        pattern = _LOCAL_IMPORT.get(file.suffix.casefold())
+        if pattern is None or _PROSE.search(source.path) or re.search(r"(?:^|/)(?:tests?|examples?|fixtures?|vendor|node_modules)/", source.path, re.I):
+            continue
+        for number, line in enumerate(source.lines, 1):
+            match = re.search(pattern, line)
+            if match is None or line.lstrip().startswith(_COMMENT) or _MADE_BY_TOOLS.search(match[1]):
+                continue
+            name = match[1]
+            if file.suffix == ".go":
+                if name.casefold().split("/")[0] != module.casefold().split("/")[0] or not name.casefold().startswith(module.casefold() + "/"):
+                    continue
+                if name[len(module) + 1:].casefold() in folders:
+                    continue
+            elif file.suffix == ".rs":
+                if number > 1 and "#[" in source.lines[number - 2] or not re.match(r"(?:pub|mod)", line):   # cfg, path and nested modules
+                    continue
+                if file.name not in {"main.rs", "lib.rs", "mod.rs"}:
+                    continue   # another file can be a leftover that no build reads
+                base = file.parent
+                if any((base / option).as_posix().casefold() in known for option in (f"{name}.rs", f"{name}/mod.rs")):
+                    continue
+            else:
+                parts = list(file.parent.parts)
+                for part in name.split("?", 1)[0].split("/"):
+                    if part == "..":
+                        if not parts:
+                            break
+                        parts.pop()
+                    elif part != ".":
+                        parts.append(part)
+                target = "/".join(parts).casefold()
+                stem = re.sub(r"\.[cm]?jsx?$", "", target)
+                if any(path == target or path.startswith((target + ".", target + "/", stem + ".", stem + "/")) for path in known):
+                    continue
+            return ClaimGap("missing", (name,), (), f"{source.path} line {number} uses {name}, and no such file is committed. "
+                            "It may have been forgotten or ignored, so ask.", SourceExcerpt(source, number, number, line),
+                            "imported from the project itself, not in the committed files")
+    return None
+
+
 def find_gaps(project, claims, build, candidate_names, excerpts_for, shares=()):
     """Every gap of one project, the most telling first, with the planned lines behind the first kind."""
     if project.repository is None:
@@ -451,8 +554,13 @@ def find_gaps(project, claims, build, candidate_names, excerpts_for, shares=()):
     technology = _technology_gaps(project, claims, excerpt_for)
     team = _team_gap(project, shares) if shares else None
     credit = _credit_gap(project, candidate_names)
+    try:
+        language, missing = _language_gap(project), _missing_gap(project)
+    except GitReadError:
+        language = missing = None
     settled = {claim for gap, _ in technology if gap.contradicted for claim in gap.claims}
     figure = _figure_gap([claim for claim in claims if claim not in settled], build)
     if figure is not None:
         figure = ClaimGap(**{**figure.__dict__, "excerpt": excerpt_for(figure.claims[0].text)})
-    return [(gap, planned) for gap, planned in ((credit, []), *technology, (team, []), (figure, [])) if gap is not None]
+    return [(gap, planned) for gap, planned in ((credit, []), (language, []), *technology, (team, []), (missing, []), (figure, []))
+            if gap is not None]

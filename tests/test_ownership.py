@@ -45,7 +45,7 @@ class RepositoryFixture:
         self.git("add", "--", path)
         self.git("commit", "-qm", "Update " + path, identity=identity)
 
-    def start(self, claim="Built the ledger in Python.", session=None, build=None):
+    def start(self, claim="Built the ledger in Python.", session=None, build=None, mode="copilot"):
         resume = self.root / "resume.txt"
         resume.write_text(f"Ada Maker\nada@example.test | https://gitforge.example/dev-alias\n\n## Projects\n"
                           f"### [Ledger]({self.url})\n- {claim}\n")
@@ -54,7 +54,7 @@ class RepositoryFixture:
         session = session or Interviewer()
         self.brief = session.start({"text_path": str(resume)},
                                    [{"name": self.repo_name, "url": self.url, "path": str(self.repo)}],
-                                   {"path": str(job)}, build or [], "copilot")
+                                   {"path": str(job)}, build or [], mode)
         return session
 
 

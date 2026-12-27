@@ -10,6 +10,9 @@ if not os.environ.get("STARTER_KIT_DIR"):
     os.environ["STARTER_KIT_DIR"] = KIT
 if KIT not in sys.path:
     sys.path.insert(0, KIT)
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+from ai_interviewer import display as display_replies
 
 
 class MyCopilot:
@@ -73,30 +76,53 @@ class MyCopilot:
         MyCopilot._closing = threading.Thread(target=self.close)
         MyCopilot._closing.start()
 
+    @staticmethod
+    def _show(make, *arguments):
+        """The same reply once more, formatted for reading. The harness gets and prints the reply itself, unchanged."""
+        try:
+            display_replies.show(make(*arguments))
+        except Exception:   # never let the display disturb an interview
+            pass
+
     def start(self, resume, repos, job_description, build_results, mode):
-        return self._call("start", resume=resume, repos=repos, job_description=job_description,
-                          build_results=build_results, mode=mode)
+        brief = self._call("start", resume=resume, repos=repos, job_description=job_description,
+                           build_results=build_results, mode=mode)
+        self._mode, self._turn = mode, 1
+        self._folders = {repo["name"]: repo["path"] for repo in repos}
+        self._show(display_replies.brief_html, brief)
+        return brief
 
     def suggest(self):
-        return self._call("suggest")
+        suggestion = self._call("suggest")
+        # In AI-only mode the person at the keyboard plays the candidate and must not see the code.
+        self._show(lambda: display_replies.suggestion_html(
+            suggestion, self._turn, display_replies.code_behind(suggestion, self._folders) if self._mode == "copilot" else ""))
+        return suggestion
 
     def asked(self, question):
         return self._call("asked", question=question)
 
     def record(self, candidate_answer):
-        return self._call("record", candidate_answer=candidate_answer)
+        feedback = self._call("record", candidate_answer=candidate_answer)
+        self._turn += 1
+        self._show(display_replies.feedback_html, feedback)
+        return feedback
 
     def notes(self):
-        return self._call("notes")
+        notes = self._call("notes")
+        self._show(display_replies.notes_html, notes)
+        return notes
 
     def report(self):
         report = self._call("report")
         self._close_later()
+        self._show(display_replies.report_html, report)
         return report
 
     def rank(self, job_description, reports):
         ranking = self._call("rank", job_description=job_description, reports=reports)
         self._close_later()
+        self._show(display_replies.ranking_html, ranking)
         return ranking
 
 
@@ -105,6 +131,6 @@ class MyCopilot:
 if (os.environ.get("KAGGLE_KERNEL_RUN_TYPE") == "Batch"
         and not os.environ.get("HARNESS_SCRIPT") and not os.environ.get("HARNESS_RANK_RUNS")):
     os.environ["HARNESS_SCRIPT"] = os.path.join(KIT, "examples", "scripts", "demo_script.json")
-print("Candidate:", os.environ.get("HARNESS_CANDIDATE") or "the kit's first sample candidate")
+print("Candidate:", os.environ.get("HARNESS_CANDIDATE") or "not set yet; without a setting, the kit's first sample candidate")
 print("Interview script:", os.environ.get("HARNESS_SCRIPT") or "none, you type the questions and answers")
 print("Mode:", os.environ.get("HARNESS_MODE") or "copilot")

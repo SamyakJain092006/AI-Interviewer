@@ -19,7 +19,8 @@ class SourceExcerpt:
                 "start_line": self.first, "end_line": self.last}
 
     def pointer(self) -> str:
-        return f"{self.source.repo}/{self.source.path} lines {self.first} to {self.last}"
+        lines = f"lines {self.first} to {self.last}" if self.first != self.last else f"line {self.first}"
+        return f"{self.source.repo}/{self.source.path} {lines}"
 
 
 def terms(text: str) -> Counter[str]:

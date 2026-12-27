@@ -3,6 +3,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
+from ai_interviewer.general_questions import function_pool
 from ai_interviewer.interviewer import (
     DUPLICATE_QUESTION, REFUND_PATH, STATUS_QUESTION, Interviewer, Request, RuleWorker,
 )
@@ -59,7 +60,7 @@ class GeneralQuestionTests(unittest.TestCase):
             while (suggestion := session.suggest())["question"] is not None:
                 session.asked(suggestion["question"])
                 criterion = session.pending[1]
-                if not criterion.endswith(":follow"):
+                if criterion.startswith("code:") and not criterion.endswith(":follow"):
                     excerpt = session.sources[criterion]
                     observed.append((excerpt.source.path, session.questions[criterion].split()[4],
                                      excerpt.first, excerpt.last))
@@ -80,7 +81,11 @@ class GeneralQuestionTests(unittest.TestCase):
         for _ in range(2):
             session.asked(session.suggest()["question"])
             session.record("It does some work there.")
-        self.assertIsNone(session.suggest()["question"])
+        # No other file is asked about. What is left are questions about the résumé itself.
+        while (suggestion := session.suggest())["question"]:
+            self.assertEqual({item["type"] for item in suggestion["evidence"]} - {"job_description"}, {"resume"})
+            session.asked(suggestion["question"])
+            session.record("It does some work there.")
 
     def test_spreads_pairs_in_project_priority_order_within_the_turn_cap(self):
         projects = [project(name, {f"{name}{i}.py": FUNCTION for i in range(4)})
@@ -93,7 +98,32 @@ class GeneralQuestionTests(unittest.TestCase):
             session.record("It does some work there.")
         self.assertEqual(seen, ["first", "first", "second", "second", "third", "third",
                                 "first", "first", "second", "second"])
-        self.assertEqual(len(session.questions), 10)
+        self.assertEqual(sum(key.startswith("code:") for key in session.questions), 10)
+
+    def test_a_long_function_is_asked_about_through_its_parts(self):
+        filler = "\n".join(f"    step({number});" for number in range(90))
+        body = "\n".join(f"        if (row == {number}) {{ total += {number}; }}" for number in range(8))
+        c = f"int parse(int count) {{\n{filler}\n    while (count > 0) {{\n{body}\n        count--;\n    }}\n    return total;\n}}\n"
+        python = ("def parse(rows):\n" + "\n".join(f"    step({number})" for number in range(90))
+                  + "\n    for row in rows:\n" + "\n".join(f"        total = add(total, row, {number})" for number in range(8)) + "\n    return total\n")
+        rust = f"fn parse(count: i32) {{\n{filler}\n    while count > 0 {{\n{body.replace('(row', 'row').replace(') {', ' {')}\n    }}\n}}\n"
+        for path, text, header in (("parse.c", c, "while (count > 0)"), ("parse.py", python, "for row in rows"), ("parse.rs", rust, "while count > 0")):
+            function, = function_pool(SourceFile("tool", "0" * 40, path, text))
+            self.assertEqual(function.name, f'the loop "{header}" in parse')
+            self.assertIn(header, function.excerpt.text.splitlines()[0])
+            self.assertLessEqual(len(function.excerpt.text.splitlines()), 80)
+            self.assertIn(f'what does the loop "{header}" in parse do', function.questions()[0])
+
+    def test_unit_tests_inside_rust_files_are_skipped(self):
+        body = "".join(f"    let a{number} = {number};\n" for number in range(7))
+        text = f"fn total() {{\n{body}}}\n\n#[cfg(test)]\nmod tests {{\n    #[test]\n    fn adds_up() {{\n{body}    }}\n}}\n"
+        self.assertEqual([function.name for function in function_pool(SourceFile("tool", "0" * 40, "lib.rs", text))], ["total"])
+
+    def test_a_help_text_is_no_opening(self):
+        shown = "".join(f'    print("  command {number}")\n' for number in range(8))
+        work = "".join(f"    total = total + rows[{number}]\n" for number in range(8))
+        session = self.start(project("tool", {"a.py": f"def help_text():\n{shown}", "b.py": f"def add_rows(rows):\n{work}"}))
+        self.assertIn("add_rows", session.suggest()["question"])
 
     def test_braced_functions_keep_original_body_lines_across_languages(self):
         cases = {
