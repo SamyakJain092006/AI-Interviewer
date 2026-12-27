@@ -716,7 +716,9 @@ class Interviewer:
             raise ValueError("a recorded answer requires a pending question and text")
         question, criterion = self.pending
         turn = len(self.turns) + 1
-        if getattr(self, "preparation", None) is not None and (criterion is None or criterion.startswith("own:")):
+        settled = getattr(self.worker, "choose_code", None) is not None and criterion is not None
+        if (getattr(self, "preparation", None) is not None and not settled
+                and (criterion is None or criterion.startswith("own:"))):
             # The answer's own words often settle which code the interviewer meant.
             for table in (self.questions, self.sources, self.areas, self.code_functions, self.code_follow_ups):
                 for key in [key for key in table if key.startswith(f"own:{turn}") and key.removeprefix(f"own:{turn}") in {"", ":follow"}]:
@@ -882,20 +884,32 @@ class Interviewer:
                        / (stems[stem] + 1.2 * (0.25 + 0.75 * length / self.average_length))
                        for stem, weight in weighted.items() if stem in stems)
 
-        best = None
-        for position, (function, stems, length) in enumerate(self.function_index):
-            value = score(stems, length, weights) * (0.8 if weak_name(function.name) else 1.0)
-            if value and (best is None or value > best[0]):
-                best = value, position
-        if best is None:
+        ranked = sorted((-score(stems, length, weights) * (0.8 if weak_name(function.name) else 1.0), position)
+                        for position, (function, stems, length) in enumerate(self.function_index) if subject & stems.keys())
+        if not ranked:
             return None
-        function, stems, length = self.function_index[best[1]]
+        choose = getattr(self.worker, "choose_code", None)
+        if choose is not None:
+            # The words alone put the right function among the first few. The model reads those and picks one, or none.
+            nearest = [self.function_index[position][0] for _, position in ranked[:4]]
+            try:
+                chosen = choose(question, [self._labelled(function) for function in nearest])
+                return nearest[chosen] if chosen is not None else None
+            except Exception:   # without the model's choice, fall back to the limits below
+                pass
+        function, stems, length = self.function_index[ranked[0][1]]
         shared = subject & stems.keys()
         total = sum(self.rarity.get(stem, self.rarest) for stem in subject)
         if (len(shared) < 2 or sum(self.rarity[stem] for stem in shared) < 0.15 * total
                 or score(stems, length, dict.fromkeys(shared, 1.0)) < 5):
             return None
         return function
+
+    @staticmethod
+    def _labelled(function):
+        """A function with its path and signature, cut to 40 lines, for the model to choose from."""
+        source, first = function.excerpt.source, function.excerpt.first
+        return f"{source.path}\n" + "\n".join(source.lines[max(0, first - 3):min(function.excerpt.last, first + 38)])
 
     def _bind_question(self, question, answer):
         """Tie a reworded question, or the interviewer's own, to what its answer can be checked against."""

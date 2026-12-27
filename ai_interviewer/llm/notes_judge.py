@@ -52,6 +52,11 @@ CHECKS = {
              "current code, if the change would not meet the situation, or if it only describes the current code. " + _STYLE + _FORM,
 }
 CHECKS["what"] = CHECKS["how"]
+PICK = ("An interviewer asks a question about a student's project. " + _DATA +
+        "The excerpts are labelled A, B, C and D. Which one shows the code that answers the question? Answer none if no excerpt "
+        'does, or if the question is not about this code. Return only the JSON object {"excerpt": "A" | "B" | "C" | "D" | "none"}.')
+PICK_PREFIX = '{"excerpt": "'
+PICK_CHOICES = ("A", "B", "C", "D", "none")
 CLAIM = ("You check one claim from a student's resume against excerpts of the project's own code. " + _DATA +
          "Does the shown code show what the claim says the project does and how it does it? Answer yes only if specific lines "
          "show the main part of the claim. Answer no if the shown code does it differently. Answer cannot_tell if the excerpts "
@@ -64,7 +69,8 @@ CLAIM_THRESHOLD = 0.9   # not tuned yet
 THRESHOLDS = {"how": (0.5, 2.0), "what": (0.5, 2.0), "change": (0.5, 2.0), "why": (0.5, 2.0), "adapt": (0.5, 2.0)}
 
 
-def data_prompt(renderer: PromptRenderer, instructions: str, fields: dict, code: str, prefix: str = "") -> str:
+def data_prompt(renderer: PromptRenderer, instructions: str, fields: dict, code: str, prefix: str = "",
+                limit: int = CLAIM_PROMPT_TOKENS) -> str:
     """Question, code, then the rest, so the answer is read last. Only the code is cut to fit."""
     def build(text):
         rest = {name: renderer._masked(value) for name, value in fields.items()}
@@ -73,7 +79,7 @@ def data_prompt(renderer: PromptRenderer, instructions: str, fields: dict, code:
         return renderer._chat(instructions, "<candidate-data>\n" + payload + "\n</candidate-data>")
 
     def fits(text):
-        return renderer._count_tokens(build(text) + prefix) <= CLAIM_PROMPT_TOKENS
+        return renderer._count_tokens(build(text) + prefix) <= limit
 
     code = code[:LIMITS["field_chars"]]
     if fits(code):
@@ -101,6 +107,13 @@ def check_answer(backend, renderer, purpose, question, code, notes, answer, dead
     return found
 
 
+def pick_excerpt(backend, renderer, question, codes, deadline_s=LIMITS["call_seconds"]) -> dict:
+    """Return the probability of each excerpt, and of none, being the code a question is about."""
+    code = "\n\n".join(f"Excerpt {label}:\n{text}" for label, text in zip(PICK_CHOICES, codes))
+    text = data_prompt(renderer, PICK, {"question": question[:1000]}, code, PICK_PREFIX, limit=3072)
+    return backend.choice_probs(text, PICK_PREFIX, PICK_CHOICES, deadline_s=deadline_s)
+
+
 def check_claim(backend, renderer, claim, code, deadline_s=LIMITS["call_seconds"]) -> dict:
     """Return the probabilities that the excerpts show a resume claim, contradict it, or do neither."""
     text = data_prompt(renderer, CLAIM, {"question": "Does the code show this resume claim?", "claim": claim[:1000]},
@@ -125,6 +138,13 @@ class NotesJudge:
         key = (purpose, question, code)
         if code and key not in self.notes:
             self.notes[key] = write_notes(self.backend, self.renderer, purpose, question, code)
+
+    def choose_code(self, question: str, codes: list[str]) -> int | None:
+        """The position of the excerpt a question is about, or None."""
+        found = pick_excerpt(self.backend, self.renderer, question, codes)
+        best = max(PICK_CHOICES, key=lambda label: found[label])
+        position = PICK_CHOICES.index(best)
+        return position if position < len(codes) else None
 
     def shows_claim(self, claim: str, code: str) -> bool:
         """True only when the code clearly shows the claim. A model "no" is never used against a candidate."""

@@ -133,6 +133,8 @@ _ADAPTATIONS = (
      "two people sent this same request at the same moment"),
     (r"\b(?:for|while|foreach)\b|\.(?:map|filter|forEach|stream|reduce)\(", "this had to handle a million items instead of a few"),
     (r"\breturn\s+(?:false|None|null|nil|-1|err)\b|\b(?:raise|throw)\b", "the caller had to be told exactly what went wrong here"),
+    (r"\b(?:getItem|localStorage|JSON\.parse|json\.loads?|readFile\w*|fopen|ifstream|getline)\b|\bopen\(",
+     "the saved data it reads came from an older version of the program"),
 )
 _ANY_ADAPTATION = "users had to be able to change these rules without editing the code"
 

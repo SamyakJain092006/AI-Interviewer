@@ -33,6 +33,10 @@ class HybridWorker:
         if prepare is not None:
             prepare(request.purpose, request.question, request.source)
 
+    @property
+    def choose_code(self):
+        return getattr(self.claim, "choose_code", None)
+
     def shows_claim(self, claim, code):
         check = getattr(self.claim, "shows_claim", None)
         return check is not None and check(claim, code)

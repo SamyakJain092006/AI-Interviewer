@@ -65,6 +65,39 @@ The drop from 73% to 38% is a real limit. It appears in small C repositories as 
 - Limit: writer and labeller are the same model family. No person has checked these labels yet.
 - Simulated candidates answer at the harness's own prompts (`tests/realistic/run_interviews.py`), so follow-ups adapt to the system's judgements. The scoring script was written before the first T4 result (`tests/realistic/score_results.py`).
 
-## 5. T4 results
+## 5. The notes judge
 
-Pending: `samyakjain092006/ai-interviewer-verify`.
+Why: with the judge frozen on 2026-12-26, five answers run on a CPU showed yes 0.84 and 0.95 for two confident wrong answers. That judge asks whether one sentence is confirmed by the code, not whether the question was answered.
+
+Designs compared (`tests/realistic/judges.py`): one sentence at a time (`whole`, the frozen judge), the whole answer (`answer`), and the answer against notes that the model wrote from the code beforehand (`reference`). After four questions `reference` gave wrong answers about 0.001 and right ones 0.46 to 0.98, while `answer` gave one wrong answer 0.96. The full comparison of all three runs on the T4.
+
+Implementation: `ai_interviewer/llm/notes_judge.py`. Notes are written in the `asked` call, while the candidate answers. Separate instructions for how, what, change, why and adapt.
+
+Tuning set: 184 suggested questions and 30 of the interviewer's own on the six samples, three answers each. Labels: 654 answers, blind (`runs/realistic/blind-v3.jsonl`). Sealed test: 129 suggested and 50 own questions on five unseen candidates, 537 answers, agreement 95.3%, kappa 0.932. Not scored yet.
+
+CPU result on 12 tuning questions of each kind, answers with agreeing labels, pass mark 0.4 (`runs/realistic/probe3-cpu.jsonl`):
+
+| Answer | Accepted |
+|---|---:|
+| Right | 42/49 |
+| Partial | 8/59 |
+| Wrong | 1/53 |
+
+- The accepted wrong answer: the model's own notes misread `Store::compact` and agreed with the mistake (`candidate_06:design_reasoning:4`).
+- One rejected right answer exposed a bad question: "why does createInput use a set?", where `set` is a helper function. Collections are now detected per language.
+- Tried for "adapt": notes that only describe the code (`tests/realistic/probe_adapt.py`). Wrong accepted 0/8 instead of 1/8, right accepted 8/12 instead of 10/12 (all 12 right answers, labels not filtered). Not adopted on this evidence.
+
+## 6. Fairness
+
+- Same work, other identity (`tests/fairness/identity.py`): six samples under four other names, genders, colleges and cities, in the résumé and in every commit. Interviews, reports and ranking must be identical.
+- First run: a real bias. "(she/her)" after the name broke the match with the commits, so that candidate was asked for their "personal contribution" as if they might not be the author. Pronouns, titles and degrees are now ignored. After the fix 24/24 identical and all rankings equal (`runs/fairness-identity/summary.json`).
+- Same content, other speaking style: 84 answers in five versions (original, fluent, short, nervous, learner of English), written by Codex (`runs/realistic/styles.json`). Needs the T4.
+
+## 7. Résumé claims
+
+- Codex checked every claim of the samples against the full repositories: 28 verified, 10 contradicted, 4 unverifiable of 42 (`runs/realistic/claims-samples.json`). The fixed checks verified 1. Unseen candidates: 15, 2 and 2 of 19.
+- New check during `start`: the three best-matching functions for each claim, then one model call. A model "no" is never used against a candidate. Pass mark to be tuned on the samples' claims and their false variants.
+
+## 8. T4 results
+
+Pending: `samyakjain092006/ai-interviewer-verify` v1.
