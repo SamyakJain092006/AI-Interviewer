@@ -51,7 +51,9 @@ Considered and rejected: showing the commit message in ownership questions. It o
 | Tuning, BM25 | 22/30 | 2/30 | 6/30 |
 | **Test, unseen repositories** | **19/50** | 24/50 | 7/50 |
 
-The drop from 73% to 38% is a real limit. It appears in small C repositories as well as in Flask and Gson. Nothing was tuned after seeing the test set.
+Third version (2026-12-27, afternoon): BM25 proposes four functions and the model picks one or none, when the question is asked and without the answer (`choose_code`, `tests/realistic/probe_picks.py`). Tuning set on the CPU: right code 25/30, other code 3/30, none 2/30; off-topic questions refused 12/12 (`runs/realistic/picks-cpu.jsonl`). Unseen repositories on the CPU: right code 33/50, other code 16/50 (12 of them in the right file), none 1/50; off-topic refused 10/10 (`runs/realistic/picks-unseen-cpu.jsonl`). These 50 questions had been used once for the BM25 version, so this is a second look. Nothing was tuned on them.
+
+About the BM25 version: the drop from 73% to 38% is a real limit. It appears in small C repositories as well as in Flask and Gson. Nothing was tuned after seeing the test set.
 
 ## 3. Hostile and extreme interviews
 
