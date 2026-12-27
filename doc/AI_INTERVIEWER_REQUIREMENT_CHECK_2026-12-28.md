@@ -16,7 +16,7 @@ Every requirement of the problem statement against the current code. "Met" means
 | Deeper when vague, move on when clear | Met | `tests/test_interview_flow.py` |
 | Questions a code reader could not answer well | Partly | Questions about what the code did before a commit and why it changed. Most understanding questions can be answered from the code |
 | Judge against the question actually asked, adapt to the interviewer's own | Met | 17 of 17 questions that name file and function; 21 of 30 freely worded ones without the model |
-| Judge against history and earlier answers | Partly | History decides ownership. Two answers are compared only when they concern the same question |
+| Judge against history and earlier answers | Partly | History decides ownership, and "I built it alone" is compared with the commits. Two answers are compared only when they concern the same question |
 | Judge what they know, not how they say it | Partly | Speaking styles: "short" lost 15 points in the lab run, above our limit of 10 |
 | Feedback, follow-up, live notes | Met | Harness; notes are grouped as verified, contradicted, still unclear |
 | Report: verdict, levels, evidence; Inconclusive when thin | Met | "Not Author" needs the history and two statements of the candidate |

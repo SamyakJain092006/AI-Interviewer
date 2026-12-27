@@ -459,6 +459,29 @@ def inspect_ownership(repository, resume_text, url, claims, links=()):
                      claims[0].quote if scope else "", material_quote, own_lines, possible)
 
 
+_ALONE = re.compile(r"\b(?:alone|by myself|on my own|solo|single-?handed(?:ly)?|(?:wrote|built|did|made|coded|developed) (?:it all|everything|all of it|"
+                    r"(?:the|this) (?:whole|entire|complete) (?:thing|project|code|app|system|repo\w*)))\b", re.I)
+_NEGATED = re.compile(r"\b(?:not|never|nobody|no one|\w+n.t)\b", re.I)
+
+
+def account_against_history(answer, details):
+    """What the commits say about "I built it alone", with a commit that shows it. None when nothing can be said."""
+    if details is None or not details.identity_known or not details.complete_history:
+        return None
+    if not any(_ALONE.search(sentence) and not _NEGATED.search(sentence) and not _UNREAL.search(sentence)
+               for sentence in re.split(r"(?<=[.!?])\s+", " ".join(answer.split()))):
+        return None
+    known = {entry.commit for entry in (*details.matched, *details.possible)}
+    total, others = len(details.commits), [entry for entry in details.commits if entry.commit not in known]
+    if details.matched and not others and not details.possible:
+        text = f"The candidate says they built it alone, and all {total} commits carry their name or e-mail."
+        return text.replace("all 1 commits carry", "the only commit carries").replace("all 2 commits", "both commits"), details.matched[0].commit
+    if details.matched and others:
+        return (f"The candidate says they built it alone, but {len(others)} of the {total} commits {'is' if len(others) == 1 else 'are'} by other "
+                "people. Pair work or a shared computer can explain this, so ask who did what."), others[0].commit
+    return None
+
+
 def explicit_admission(answer, *, about_authorship=True):
     """A first-person statement, in one sentence, that the candidate did not write the project."""
     patterns = (_ADMISSION, _ADMISSION_PRONOUN) if about_authorship else (_ADMISSION,)

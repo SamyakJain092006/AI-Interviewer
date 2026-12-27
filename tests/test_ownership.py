@@ -76,6 +76,27 @@ class OwnershipTests(TestCase):
         self.fixture = RepositoryFixture(self)
         self.other = ("Other Contributor", "other@example.test")
 
+    def account(self, answer):
+        session = self.fixture.start()
+        session.asked("Did you build this project yourself?")
+        feedback = session.record(answer)
+        return feedback["assessment"], feedback["evidence"], session
+
+    def test_a_claim_of_sole_authorship_is_compared_with_the_history(self):
+        self.history()
+        text, _, _ = self.account("Yes, I built it alone.")
+        self.assertIn("all 3 commits carry their name", text)
+        for amount in (7, 8, 9):
+            self.fixture.commit("billing.py", BODY.replace("* 2", f"* {amount}"), self.other)
+        text, evidence, session = self.account("I wrote everything by myself.")
+        self.assertIn("but 3 of the 6 commits are by other people", text)
+        cited = next(item["commit"] for item in evidence if item["type"] == "commit")
+        details = session.preparation.projects[0].ownership
+        self.assertNotIn(cited, {entry.commit for entry in details.matched})
+        self.assertEqual(session.report()["verdict"], "Inconclusive")   # it changes no verdict
+        for answer in ("I did not build it alone, we were two.", "I built the billing part.", "If I had built it alone it would be smaller."):
+            self.assertIn("account of their contribution is recorded", self.account(answer)[0], answer)
+
     def history(self, identity=("Ada Maker", "ADA@example.test")):
         self.fixture.commit("billing.py", BODY.replace("* 2", "* 1"), identity)
         self.fixture.commit("billing.py", BODY, identity)

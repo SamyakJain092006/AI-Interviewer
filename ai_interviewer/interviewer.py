@@ -22,7 +22,7 @@ from ai_interviewer.assessment import (DesignChoice, adaptation_questions, claim
                                        requirement_links)
 from ai_interviewer.injection import split_answer
 from ai_interviewer.claim_gaps import _FIGURE, ClaimGap, _short as short_claim, candidate_names, claim_shares, claimed_parts_are_own, find_gaps, test_counts, whole_claim
-from ai_interviewer.ownership import MAJORITY, CommitHunk, explicit_admission, is_code
+from ai_interviewer.ownership import MAJORITY, CommitHunk, account_against_history, explicit_admission, is_code
 from ai_interviewer.preparation import no_build, prepare, requirements, timeline
 from ai_interviewer.repository import GitReadError, open_snapshot
 from ai_interviewer.retrieval import SourceExcerpt
@@ -934,6 +934,11 @@ class Interviewer:
                     else NOT_ABOUT_CODE if source is None else incomplete if incomplete else NOT_CONFIRMED_BY_MATCH if criterion.startswith("own:")
                     else NOT_CONFIRMED)
             quote = _opening_quote(candidate_answer)
+            if detail == "attribution" and note == OWN_ACCOUNT:
+                project = next(item for item in self.preparation.projects if item.brief["name"] == probe[0])
+                compared = account_against_history(candidate_answer, project.ownership)
+                if compared is not None:
+                    note, source = compared[0], replace(source, commit=compared[1])
             finding = Finding(turn, question, criterion, "unresolved", source if quote else None, quote, note=note)
         code_functions = getattr(self, "code_functions", {})
         if criterion in code_functions:
