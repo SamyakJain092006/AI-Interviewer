@@ -24,11 +24,14 @@ _REQUIREMENT_PATTERNS = (
     (r"\bRedis\b", r"\b(?:import\s+redis|from\s+redis|redis\.Redis)\b"),
     (r"\bDocker\b", r"^\s*FROM\s+\S"),
 )
+_PYTHON_CONSTRUCTS = (
+    (r"(?:\bdict\s*[(\[]|\bDictReader\b)", "dict", ("dict", "dictionary", "DictReader")),
+    (r"(?<![.\w])set\s*\(", "set", ("set",)),
+)
 _CONSTRUCTS = (
-    (r"(?:\bdict\s*[(\[]|\bdictionary\b|\bDictReader\b)", "dict", ("dict", "dictionary", "DictReader")),
     (r"\b(?:HashMap|unordered_map)\b", "hash map", ("hash map", "HashMap", "unordered_map")),
     (r"\b(?:new\s+Map|Map\.of|map\[)\b", "map", ("map",)),
-    (r"\b(?:new\s+Set|HashSet|set\s*\()", "set", ("set", "HashSet")),
+    (r"\b(?:new\s+Set|HashSet|std::(?:unordered_)?set)\b", "set", ("set", "HashSet")),
     (r"\b(?:ArrayList|LinkedList|vector|deque)\b", None, ()),
     (r"\b(?:try\s*[:{]|except\s+\w+|catch\s*\()", "exception handling", ("exception", "try", "catch")),
     (r"\b(?:raise\s+\w+|throw\s+new\s+\w+)", "explicit error", ("error", "exception", "raise", "throw")),
@@ -175,7 +178,9 @@ def design_choice(project, functions):
     for name, excerpt in candidates + documented:
         text = "\n".join(line for line in excerpt.text.split("\n") if not
                          (name != "the documented design" and line.lstrip().startswith(("#", "//", "*"))))
-        for pattern, label, aliases in _CONSTRUCTS:
+        python = excerpt.source.path.endswith(".py")
+        # `set(` and `dict(` build collections in Python only. Elsewhere they are ordinary function names.
+        for pattern, label, aliases in ((*_PYTHON_CONSTRUCTS, *_CONSTRUCTS) if python else _CONSTRUCTS):
             match = re.search(pattern, text)
             if match is not None:
                 construct = label or match.group()
