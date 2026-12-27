@@ -7,14 +7,9 @@ reference  ai_interviewer/llm/notes_judge.py: the model first writes notes from 
 """
 
 from ai_interviewer.llm.claim import VERDICT_CHOICES, VERDICT_PREFIX, chosen_spans
-from ai_interviewer.llm.notes_judge import _DATA, _FORM, check_answer, data_prompt, write_notes
+from ai_interviewer.llm.notes_judge import CONFIRM, check_answer, data_prompt, write_notes
 
-ANSWER = (
-    "You check a spoken answer from a technical interview against the shown code. " + _DATA +
-    "Work out what the shown code really does: its order of steps, conditions, return values and what happens on "
-    "failure. Does the code confirm the answer? Answer yes only if every main statement of the answer matches the "
-    "code. Answer no if any main statement differs from the code. Answer cannot_tell if the code does not show it "
-    "or the answer says nothing that can be checked. Informal wording and small language mistakes do not matter. " + _FORM)
+ANSWER = CONFIRM
 
 
 def notes(backend, renderer, question, code, purpose="how"):

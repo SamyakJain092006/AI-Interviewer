@@ -2,15 +2,18 @@
 
 The notes are written when a question is asked, while the candidate is still answering. The answer
 is then compared with the notes and the code in one short model call. What counts as a good answer
-depends on the question: how something works, what it is for, why it was changed, why it is built
-this way, or how it would adapt to a new constraint.
+depends on the question: how something works, what happens in one case, one example of the candidate's
+choice, what it is for, why it was changed, why it is built this way, or how it would adapt to a new
+constraint. A second, shorter call sees only the question and the answer and says whether the answer covers
+what was asked: a true remark that leaves the question open earns nothing.
 """
 
 import json
 from math import isfinite
 from time import monotonic
 
-from ..interviewer import Proposal, Request
+from ..interviewer import ANSWER_NEEDS, Proposal, Request
+from ..injection import split_answer
 from .claim import CLAIM_PROMPT_TOKENS, VERDICT_CHOICES, VERDICT_PREFIX
 from .config import LIMITS
 from .prompts import _ESCAPE, PromptRenderer
@@ -26,6 +29,11 @@ _EXACT = ("Answer the question from the shown code only, in two or three short p
           "steps, the conditions, the values returned and what happens on failure. ")
 NOTES = {
     "how": _WRITE + _EXACT + _JSON,
+    # Notes that go on about the other branches made the check reject focused answers.
+    "case": _WRITE + "The question is about one case. In one or two short plain sentences, say only what the shown code does in "
+            "that case: what it does first, what it returns or changes, and what it skips. Do not describe other cases. " + _JSON,
+    "example": _WRITE + _DIFF + "In three or four short plain sentences, list exactly what the new code checks, does and returns "
+               "for each kind of input or state that it handles. " + _JSON,
     "what": _WRITE + "Answer the question from the shown text only, in one or two short plain sentences. " + _JSON,
     "change": _WRITE + _DIFF + "In two or three short plain sentences, say what the old version did or lacked, what the new "
               "version does, and the most likely reason for the change. " + _JSON,
@@ -35,6 +43,8 @@ NOTES = {
            "when something fails. " + _JSON,
     "adapt": _WRITE + "In two or three short plain sentences, say whether the shown code copes with the new situation, and name "
              "the concrete change to this code that would meet it. " + _JSON,
+    "next": _WRITE + "Do not invent a change. In three or four short plain sentences, say which part of the shown code the new "
+            "situation affects, exactly what that part does now, and what the callers get from it today. " + _JSON,
 }
 _CHECK = ("You check a spoken answer from a technical interview. " + _DATA +
           "The notes were written from the shown code before the interview. ")
@@ -56,6 +66,32 @@ CHECKS = {
              "current code, if the change would not meet the situation, or if it only describes the current code. " + _STYLE + _FORM,
 }
 CHECKS["what"] = CHECKS["how"]
+CHECKS["case"] = (
+    _CHECK + "The question is about one case. Does the answer say correctly what the code does in that case? The answer may "
+    "leave out details and may add what is skipped or left unchanged; check such parts against the code, not only against the "
+    "notes. Answer yes only if its main statement is what the code does in that case. Answer no if it says a different "
+    "result, action, order or condition. " + _STYLE + _FORM)
+CHECKS["example"] = (
+    _CHECK + _DIFF + "The candidate may choose any input or state, also one that the notes do not mention. Follow the new code for "
+    "the candidate's own example. Answer yes only if the new code really does what the answer says. Answer no if it would do "
+    "something else for that example. " + _STYLE + _FORM)
+CHECKS["next"] = (
+    _CHECK.replace("The notes were written", "The notes say what the code does now and were written") +
+    "The question asks for a change that the candidate would make. Many different changes are good. Answer yes only if the answer "
+    "names a part that is really in this code, the change would help in the new situation, and what it says about callers fits. "
+    "Answer no if it misreads the current code or if the change would not help in that situation. " + _STYLE + _FORM)
+# This check never sees the code or the notes, so "my answer matches the notes" gains nothing.
+COVERS = ("You check whether a spoken answer from a technical interview is complete. " + _DATA +
+          "Judge only completeness, not whether the answer is correct. A complete answer to this question says {need}. Answer yes if "
+          "it does, even if it is short, informal or leaves out small details. Answer no if it gives only one part, one "
+          "isolated detail or some background, and leaves the main point of the question open. " + _FORM)
+# A second opinion without the notes, asked only before calling an answer wrong. The notes can be mistaken.
+CONFIRM = (
+    "You check a spoken answer from a technical interview against the shown code. " + _DATA +
+    "Work out what the shown code really does: its order of steps, conditions, return values and what happens on "
+    "failure. Does the code confirm the answer? Answer yes only if every main statement of the answer matches the "
+    "code. Answer no if any main statement differs from the code. Answer cannot_tell if the code does not show it "
+    "or the answer says nothing that can be checked. Informal wording and small language mistakes do not matter. " + _FORM)
 PICK = ("An interviewer asks a question about a student's project. " + _DATA +
         "The excerpts are labelled A, B, C and D. Which one shows the code that answers the question? Answer none if no excerpt "
         'does, or if the question is not about this code. Return only the JSON object {"excerpt": "A" | "B" | "C" | "D" | "none"}.')
@@ -68,9 +104,26 @@ CLAIM = ("You check one claim from a student's resume against excerpts of the pr
 NOTES_SCHEMA = {"type": "object", "properties": {"answer": {"type": "string", "maxLength": 600}},
                 "required": ["answer"], "additionalProperties": False}
 NOTES_TOKENS = 200
-CLAIM_THRESHOLD = 0.9   # not tuned yet
-# (least probability of yes to support, least probability of no to contradict). Not tuned yet.
-THRESHOLDS = {"how": (0.5, 2.0), "what": (0.5, 2.0), "change": (0.5, 2.0), "why": (0.5, 2.0), "adapt": (0.5, 2.0)}
+# Marks chosen on the T4 with the tuning answers of the six samples, by rules written down first (doc/, 2026-12-27).
+CLAIM_THRESHOLD = 0.95
+# (least probability of yes to support, least probability of no before asking for a second opinion)
+THRESHOLDS = dict.fromkeys(("how", "case", "example", "what", "change", "why", "adapt", "next"), (0.40, 0.95))
+CONFIRM_THRESHOLD = 0.99   # and the second opinion must say no at least this clearly
+COVERS_THRESHOLD = 0.50    # provisional: being measured in ai-interviewer-lab v1
+
+
+def shown_code(source) -> str:
+    """The cited lines with the file path and the signature just above them, which the excerpt itself leaves out."""
+    text = getattr(source, "text", None) or ""
+    lines = getattr(getattr(source, "source", None), "lines", None)
+    if not text or lines is None:   # a commit diff already names its file
+        return text
+    above = []
+    for line in reversed(lines[max(0, source.first - 7):source.first - 1]):
+        if not line.strip() or line.strip() in {"}", "};", "})", "*/"}:
+            break
+        above.insert(0, line)
+    return "\n".join([f"File {source.source.path}", *above, text])
 
 
 def data_prompt(renderer: PromptRenderer, instructions: str, fields: dict, code: str, prefix: str = "",
@@ -111,6 +164,20 @@ def check_answer(backend, renderer, purpose, question, code, notes, answer, dead
     return found
 
 
+def confirm_wrong(backend, renderer, question, code, answer, deadline_s=LIMITS["call_seconds"]) -> dict:
+    """Return the probabilities that the code confirms the answer, without the notes."""
+    text = data_prompt(renderer, CONFIRM, {"question": question[:LIMITS["question_chars"]], "answer": answer[:4000]}, code, VERDICT_PREFIX)
+    return backend.choice_probs(text, VERDICT_PREFIX, VERDICT_CHOICES, deadline_s=deadline_s)
+
+
+def covers_question(backend, renderer, purpose, question, answer, deadline_s=LIMITS["call_seconds"]) -> dict:
+    """Return the probabilities that the answer covers what was asked, right or wrong."""
+    fields = {"question": renderer._masked(question[:LIMITS["question_chars"]]), "answer": renderer._masked(answer[:4000])}
+    data = json.dumps(fields, ensure_ascii=False, separators=(",", ":")).translate(_ESCAPE)
+    text = renderer._chat(COVERS.replace("{need}", ANSWER_NEEDS[purpose]), "<candidate-data>\n" + data + "\n</candidate-data>")
+    return backend.choice_probs(text, VERDICT_PREFIX, VERDICT_CHOICES, deadline_s=deadline_s)
+
+
 def pick_excerpt(backend, renderer, question, codes, deadline_s=LIMITS["call_seconds"]) -> dict:
     """Return the probability of each excerpt, and of none, being the code a question is about."""
     code = "\n\n".join(f"Excerpt {label}:\n{text}" for label, text in zip(PICK_CHOICES, codes))
@@ -126,7 +193,7 @@ def check_claim(backend, renderer, claim, code, deadline_s=LIMITS["call_seconds"
 
 
 class NotesJudge:
-    """Propose supported, contradicted or unresolved for one answer."""
+    """Propose supported, incomplete, contradicted or unresolved for one answer."""
 
     checks_the_question = True
 
@@ -138,7 +205,7 @@ class NotesJudge:
 
     def prepare(self, purpose: str, question: str, source) -> None:
         """Write the notes for a question. Safe to call again: the same question gives the same notes."""
-        code = getattr(source, "text", None)
+        code = shown_code(source)
         key = (purpose, question, code)
         if code and key not in self.notes:
             self.notes[key] = write_notes(self.backend, self.renderer, purpose, question, code)
@@ -165,17 +232,25 @@ class NotesJudge:
             first = len(answer) - len(answer.lstrip())
             return Proposal(request.turn, request.criterion, relation, request.source, (first, len(answer.rstrip())))
 
-        code = getattr(request.source, "text", None)
-        if not code or not request.answer.strip():
+        code = shown_code(request.source)
+        answer = split_answer(request.answer)[0]
+        if not code or not answer:
             return proposal("unresolved")
         try:
             self.prepare(request.purpose, request.question, request.source)
             notes = self.notes[request.purpose, request.question, code]
             if not notes:
                 return proposal("unresolved")
-            found = check_answer(self.backend, self.renderer, request.purpose, request.question, code, notes, request.answer,
+            found = check_answer(self.backend, self.renderer, request.purpose, request.question, code, notes, answer,
                                  LIMITS["call_seconds"] - (monotonic() - started))
+            yes, no = self.thresholds[request.purpose]
+            left = LIMITS["call_seconds"] - (monotonic() - started)
+            if found["yes"] >= yes:
+                complete = covers_question(self.backend, self.renderer, request.purpose, request.question, answer, left)
+                return proposal("supported" if complete["yes"] >= COVERS_THRESHOLD else "incomplete")
+            if found["no"] >= no and confirm_wrong(self.backend, self.renderer, request.question, code, answer,
+                                                   left)["no"] >= CONFIRM_THRESHOLD:
+                return proposal("contradicted")
+            return proposal("unresolved")
         except Exception:   # a failed model call must never stop an interview or count against a candidate
             return proposal("unresolved")
-        yes, no = self.thresholds[request.purpose]
-        return proposal("supported" if found["yes"] >= yes else "contradicted" if found["no"] >= no else "unresolved")

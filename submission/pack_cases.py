@@ -17,8 +17,9 @@ script = {"notes_after_each_turn": True, "turns": [
 files = {"scripts.json": json.dumps({"contract": script, "ai_only": {
              "notes_after_each_turn": True, "turns": [{**turn, "question": None} for turn in script["turns"]]}}).encode(),
          **{name: (root / "runs/realistic" / source).read_bytes() for name, source in (
-             ("bank.json", "bank-v4.json"), ("bank-unseen.json", "bank-unseen-full.json"), ("styles.json", "styles.json"),
+             ("bank.json", "bank-v5.json"), ("bank-unseen.json", "bank-unseen-full.json"), ("styles.json", "styles.json"),
              ("claims-samples.json", "claims-samples.json"), ("claims-unseen.json", "claims-unseen.json"))}}
+files["earlier.jsonl"] = (root / "runs/realistic/probe-tuning-v1.jsonl").read_bytes()   # the first notes judge on the T4
 for folder in ("runs/unseen/candidates", "tests/realistic", "tests/adversarial"):
     for path in sorted((root / folder).rglob("*")):
         if path.is_file() and "__pycache__" not in path.parts:

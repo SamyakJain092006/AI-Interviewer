@@ -6,6 +6,7 @@ ROOT is the folder the candidate paths are relative to. COMMAND starts the inter
 
 import contextlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +14,8 @@ from time import monotonic
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cases import cases
+
+PACKAGE = Path(__file__).resolve().parents[2]
 
 
 def check(case, out, code, seen):
@@ -46,7 +49,8 @@ def by_command(root, case, command, script, folder, log):
     done = subprocess.run([sys.executable, "-m", "harness", "run", "--cmd", command, "--candidate",
                            str(root / case["candidate"]), "--mode", case.get("mode", "copilot"),
                            "--script", str(script), "--out", str(folder)],
-                          cwd=root / "vendor/starter-kit", capture_output=True, text=True, errors="replace")
+                          cwd=root / "vendor/starter-kit", capture_output=True, text=True, errors="replace",
+                          env=dict(os.environ, PYTHONPATH=str(PACKAGE)))
     log.write_text((done.stdout + done.stderr)[-20000:])
     return done.returncode
 

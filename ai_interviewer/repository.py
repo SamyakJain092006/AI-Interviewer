@@ -240,6 +240,25 @@ class Snapshot:
             return None
         return SourceFile(self.repo, self.commit, path, text)
 
+    def search(self, pattern: str) -> tuple[str, ...]:
+        """Paths of the committed text files with a match, ignoring case. The pattern must be ours, never the candidate's."""
+        try:
+            data = _run_git(self.path, ("grep", "-I", "-i", "-l", "-z", "--full-name", "-E", "-e", pattern, self.commit),
+                            self.limits, attributes_commit=self.commit)
+        except GitReadError as error:
+            if error.returncode == 1:   # git's way of saying "no match"
+                return ()
+            raise
+        prefix = f"{self.commit}:"
+        return tuple(os.fsdecode(name).removeprefix(prefix) for name in data.split(b"\0") if name)
+
+    def search_history(self, pattern: str) -> tuple[str, ...]:
+        """Paths of the files that gained or lost a matching line in any commit."""
+        data = _run_git(self.path, ("log", "-z", "-i", "-E", f"-G{pattern}", "--format=", "--name-only", "--no-notes",
+                                    "--no-show-signature", "--no-textconv", "--no-ext-diff", self.commit, "--"),
+                        self.limits, attributes_commit=self.commit)
+        return tuple(dict.fromkeys(os.fsdecode(name).lstrip("\n") for name in data.split(b"\0") if name.strip(b"\n")))
+
     def scan_history(self, max_commits: int) -> HistoryScan:
         if type(max_commits) is not int or max_commits < 0:
             raise ValueError("max_commits must be a nonnegative integer")

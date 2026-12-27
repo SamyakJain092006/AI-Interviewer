@@ -126,4 +126,7 @@ del cells[4:6]
 set_cell(4, f"CASES_SHA = {(out / 'cases.sha256').read_text()!r}\n" + (here / "verify_cell.py").read_text())
 write(out / "verify", "ai-interviewer-verify",
       dataset_sources=[*metadata["dataset_sources"], "samyakjain092006/ai-interviewer-test-cases"])
+set_cell(4, f"CASES_SHA = {(out / 'cases.sha256').read_text()!r}\n" + (here / "lab_cell.py").read_text())
+write(out / "lab", "ai-interviewer-lab",
+      dataset_sources=[*metadata["dataset_sources"], "samyakjain092006/ai-interviewer-test-cases"])
 print(manifest_sha)

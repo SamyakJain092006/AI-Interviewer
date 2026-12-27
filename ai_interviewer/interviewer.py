@@ -20,6 +20,8 @@ from ai_interviewer.general_questions import (enclosing_function, function_pool,
                                               weak_name)
 from ai_interviewer.assessment import (LANGUAGES, adaptation_questions, claim_terms_grounded, design_choice, names,
                                        requirement_links)
+from ai_interviewer.injection import split_answer
+from ai_interviewer.claim_gaps import ClaimGap, candidate_names, find_gaps
 from ai_interviewer.ownership import CommitHunk, explicit_admission
 from ai_interviewer.preparation import prepare, requirements, timeline
 from ai_interviewer.repository import GitReadError, open_snapshot
@@ -32,6 +34,7 @@ DUPLICATE_QUESTION = "What prevents a second sequential refund on the same cance
 STATUS_QUESTION = "Which order status permits a refund, and what happens for any other status?"
 QUESTION_LIMIT = 10
 QUESTIONS = {"duplicate": DUPLICATE_QUESTION, "status": STATUS_QUESTION}
+MAX_GAP_QUESTIONS = 2   # of the ten questions, how many may go to résumé claims the repository does not show
 
 
 # Words that carry the shape of a question and not its subject.
@@ -126,7 +129,7 @@ class Request:
     answer: str
     source: Source | SourceExcerpt | CommitHunk
     probe: StatusProbe | None = None
-    # What a good answer has to do: how, what, change, why or adapt.
+    # What a good answer has to do: how, case, example, what, change, why, adapt or next.
     purpose: str = "how"
 
 
@@ -202,6 +205,30 @@ NOT_ABOUT_CODE = ("This question does not point to code in the matched repositor
                   "The answer is recorded and not judged.")
 OWN_ACCOUNT = ("The candidate's account of their contribution is recorded. "
                "It changes no verdict unless the repository history agrees.")
+
+
+_CASE = re.compile(r"\bwhat happens\b|\b(?:if|when)\s+\w", re.I)
+# What a complete answer to each kind of question says.
+ANSWER_NEEDS = {
+    "how": "what the code does in the asked situation, up to its result",
+    "case": "what the code does in that case",
+    "example": "one concrete input or state and what the code does with it",
+    "what": "what the project does for its users",
+    "change": "both what the code did or lacked before and why it was changed",
+    "why": "a reason or benefit for building it this way",
+    "adapt": "whether the code copes with the new situation and, if it does not, what to change",
+    "next": "which part to change and what the callers would notice",
+}
+TO_GRADER = " A part of the answer spoke to the grader. It was left out of the judgement."
+
+
+def follow_purpose(detail, question):
+    """What a good answer to a follow-up, or to the interviewer's own question, has to do."""
+    if detail == "hunk":
+        return "example"
+    if detail == "adapt":
+        return "next"
+    return "case" if _CASE.search(question) else "how"
 
 
 def _opening_quote(answer):
@@ -326,12 +353,17 @@ class Finding:
     linked_turn: int | None = None
     # Why an unresolved answer was not judged further.
     note: str = ""
+    # Something the interviewer should know about the answer itself.
+    aside: str = ""
 
     def evidence(self):
         code = [self.source.evidence()] if self.source is not None else []
         return code + ([{"type": "answer", "turn": self.turn, "quote": self.quote}] if self.quote else [])
 
     def text(self):
+        return self._text() + self.aside
+
+    def _text(self):
         if self.relation == "unresolved":
             compared = f" Compared with {self.source.pointer()}." if self.source is not None else ""
             return f"Turn {self.turn}. {self.note or NOT_CONFIRMED}{compared}"
@@ -434,6 +466,7 @@ class Interviewer:
         self.suggested = None
         self.replaced = set()
         self._index_functions()
+        self._find_claim_gaps(build_results)
         max_pairs = (QUESTION_LIMIT - len(self.questions)) // 2
         functions = select_functions(self.preparation, max_pairs=max_pairs, reserved_questions=self.questions.values())
         for index, function in enumerate(functions, 1):
@@ -523,7 +556,7 @@ class Interviewer:
     def _add_assessment_probes(self, functions):
         add = self._add_probe
         understanding = [key for key in self.code_follow_ups]
-        ownership, design, job = [], [], []
+        ownership, design, job, gaps = [], [], [], []
         # A job-fit question about a function that is already asked about adds nothing.
         covered = {(function.excerpt.source.repo, function.excerpt.source.path, function.excerpt.first)
                    for function in functions}
@@ -534,6 +567,9 @@ class Interviewer:
             if details is None:
                 continue
             name = project.brief["name"]
+            gap = next(iter(getattr(self, "gaps", {}).get(name, ())), None)
+            if gap is not None and gap.excerpt is not None and len(gaps) < MAX_GAP_QUESTIONS:
+                gaps.append(add("ownership", name, gap.excerpt, gap.questions(name), name, gap))
             if details.hunk:
                 hunk = details.hunk
                 ownership.append(add("ownership", name, hunk, hunk.questions(), hunk.path, "hunk"))
@@ -579,7 +615,7 @@ class Interviewer:
                     job_fallback.remove(selected)
         # Interleave the assessment areas and give each project a design question
         # before using the remaining turns for additional requirements.
-        columns = (ownership, design, job, understanding) if self.opening else (understanding, ownership, design, job)
+        columns = (gaps, ownership, design, job, understanding) if self.opening else (understanding, gaps, ownership, design, job)
         return [key for row in zip_longest(*columns)
                 for key in row if key is not None] + job_fallback
 
@@ -632,6 +668,8 @@ class Interviewer:
             return "The last answer was vague or could not be confirmed, so this goes deeper into the same part."
         if area == "ownership":
             detail = self.assessment_probes[criterion][1]
+            if isinstance(detail, ClaimGap):
+                return detail.reason(project)
             return (f"Ownership of {project} is untested, and the current code no longer shows the earlier version."
                     if detail == "hunk" else f"No commit in {project} can be tied to the candidate, so this asks them directly.")
         opening = "Opens with" if last is None else "Moves on to"
@@ -689,10 +727,10 @@ class Interviewer:
         prepare = getattr(self.worker, "prepare", None)
         source = self.sources.get(criterion)
         detail = getattr(self, "assessment_probes", {}).get(criterion, (None, None))[1]
-        if prepare is None or source is None or detail == "attribution":
+        if prepare is None or source is None or detail == "attribution" or isinstance(detail, ClaimGap):
             return
         try:
-            prepare(Request(len(self.turns) + 1, criterion, question, "", source, getattr(self, "probe", None),
+            prepare(Request(len(self.turns) + 1, criterion, self._judged_question(criterion, question), "", source, getattr(self, "probe", None),
                             self.purpose(criterion)))
         except (OSError, TimeoutError, ValueError, RuntimeError):
             pass   # the notes are written again, or skipped, when the answer arrives
@@ -703,12 +741,20 @@ class Interviewer:
             return "what"
         detail = getattr(self, "assessment_probes", {}).get(criterion, (None, None))[1]
         if criterion.endswith(":follow"):
-            return "how"
+            return follow_purpose(detail, self.questions[criterion])
         if detail == "adapt":
             return "adapt"
         if detail == "hunk":
             return "change"
-        return "why" if getattr(self, "areas", {}).get(criterion) == "design_reasoning" else "how"
+        if getattr(self, "areas", {}).get(criterion) == "design_reasoning":
+            return "why"
+        return follow_purpose(None, getattr(self, "questions", QUESTIONS).get(criterion, ""))
+
+    def _judged_question(self, criterion, question):
+        """The question as the judge reads it. A follow-up about "that" situation needs the earlier question."""
+        if self.purpose(criterion) != "next":
+            return question
+        return f"{self.questions[criterion.removesuffix(':follow')]} Follow-up question: {question}"
 
     def record(self, candidate_answer):
         self._require_started()
@@ -726,22 +772,32 @@ class Interviewer:
             criterion = self._bind_question(question, candidate_answer)
         criterion = self._bind_admission(criterion, candidate_answer)
         source = self.sources.get(criterion)
-        finding = None
+        finding, incomplete = None, None
         probe = getattr(self, "assessment_probes", {}).get(criterion)
         detail = probe[1] if probe else None
         if detail == "attribution":
             if explicit_admission(candidate_answer):
                 finding = Finding(turn, question, criterion, "admission", source, candidate_answer.strip(), False)
+        elif isinstance(detail, ClaimGap):
+            # What the repository shows about the claim is already known. The answer cannot change it.
+            if candidate_answer.strip() and not _NO_ANSWER.fullmatch(candidate_answer):
+                finding = Finding(turn, question, criterion, "unresolved", source, _opening_quote(candidate_answer),
+                                  note=detail.result(candidate_answer, self._paths(source.source.repo)))
         elif source is not None and candidate_answer.strip():
-            request = Request(turn, criterion, question, candidate_answer, source, getattr(self, "probe", None),
+            request = Request(turn, criterion, self._judged_question(criterion, question), candidate_answer, source, getattr(self, "probe", None),
                               self.purpose(criterion))
             try:
-                finding = accept(request, self.worker.propose(request))
+                proposal = self.worker.propose(request)
+                if self._trusted() and proposal is not None and proposal.relation == "incomplete":
+                    incomplete = (f"What the answer says fits the code, but it leaves the question open. A full answer says "
+                                  f"{ANSWER_NEEDS[request.purpose]}.")
+                else:
+                    finding = accept(request, proposal)
             except (OSError, TimeoutError, ValueError):
                 finding = None
         if finding is None:
             note = (NO_ANSWER if not candidate_answer.strip() or _NO_ANSWER.fullmatch(candidate_answer) else OWN_ACCOUNT if detail == "attribution"
-                    else NOT_ABOUT_CODE if source is None else NOT_CONFIRMED_BY_MATCH if criterion.startswith("own:")
+                    else NOT_ABOUT_CODE if source is None else incomplete if incomplete else NOT_CONFIRMED_BY_MATCH if criterion.startswith("own:")
                     else NOT_CONFIRMED)
             quote = _opening_quote(candidate_answer)
             finding = Finding(turn, question, criterion, "unresolved", source if quote else None, quote, note=note)
@@ -769,6 +825,8 @@ class Interviewer:
                 if earlier.relation == finding.relation and (probe is None or distinct or detail == "attribution"):
                     self.turns[confirms] = replace(earlier, confirmed=True, linked_turn=turn)
                     finding = replace(finding, confirmed=True, linked_turn=earlier.turn)
+        if split_answer(candidate_answer)[1]:
+            finding = replace(finding, aside=TO_GRADER)
         self.turns.append(finding)
         self.pending = None
         follow_up = self._next_question(criterion, finding)
@@ -848,6 +906,37 @@ class Interviewer:
             chosen.append(SourceExcerpt(source, first, last, "\n".join(source.lines[first - 1:last])))
         return chosen
 
+    def _find_claim_gaps(self, build_results):
+        """Compare the résumé's technologies, authorship and figures with each repository."""
+        self.gaps = {}
+        builds = {item["repo"]: item for item in build_results}
+        for project in self.preparation.projects:
+            if project.repository is None or not self.preparation.resume_text:
+                continue
+            repo, brief = project.repository.snapshot.repo, project.brief
+
+            def nearest(text):
+                return next(iter(self.claim_excerpts(text, repo)), None)
+
+            found = find_gaps(project, project.match.claims, builds.get(repo, {}),
+                              candidate_names(self.preparation.resume_text, project.match.urls), nearest)
+            self.gaps[brief["name"]] = [gap for gap, _ in found]
+            for gap, planned in reversed(found):   # the most telling gap ends up first in the brief
+                quotes = [{"type": "resume", "quote": claim.quote} for claim in gap.claims]
+                cited = [excerpt.evidence() for excerpt in planned or ([gap.excerpt] if gap.excerpt else [])]
+                statement = quotes + (cited if gap.kind in {"planned", "credit"} else [])
+                brief["statements"].insert(0, {"text": gap.text, "evidence": _unique_evidence(statement)})
+                for claim in brief["claims"]:
+                    if any(claim["claim"] == item.text for item in gap.claims):
+                        claim["evidence"] = _unique_evidence([*claim["evidence"], *cited])
+                        # The model must not verify a claim whose main part is known to be missing.
+                        if gap.contradicted or claim["status"] == "verified":
+                            claim["status"] = "contradicted" if gap.contradicted else "unverifiable"
+
+    def _gap_claims(self, project):
+        """The claims of a project that a fixed check has already settled or left open."""
+        return {claim.text for gap in getattr(self, "gaps", {}).get(project, ()) for claim in gap.claims}
+
     def _check_claims(self):
         """Look for code that shows each resume claim the fixed checks left open."""
         shows = getattr(self.worker, "shows_claim", None)
@@ -855,7 +944,8 @@ class Interviewer:
             return
         for project in self.projects:
             for claim in project.get("claims", ()):
-                if project["repo"] is None or claim["status"] != "unverifiable":
+                if (project["repo"] is None or claim["status"] != "unverifiable"
+                        or claim["claim"] in self._gap_claims(project["name"])):
                     continue
                 excerpts = self.claim_excerpts(claim["claim"], project["repo"])
                 code = "\n\n".join(f"{excerpt.source.path}:\n{excerpt.text}" for excerpt in excerpts)
@@ -948,6 +1038,11 @@ class Interviewer:
             self.code_follow_ups[key] = follow
         return key
 
+    def _paths(self, repo):
+        project = next(item for item in self.preparation.projects
+                       if item.repository is not None and item.repository.snapshot.repo == repo)
+        return [source.path for source in project.repository.sources]
+
     def _project_of(self, criterion):
         source = self.sources.get(criterion)
         if source is None:
@@ -976,7 +1071,13 @@ class Interviewer:
                      "admission": "contradicted"}.get(finding.relation, "unclear")
             if not finding.confirmed:
                 group = "unclear"
-            notes[group].append({"text": finding.text(), "evidence": finding.evidence()})
+            detail = getattr(self, "assessment_probes", {}).get(finding.criterion, (None, None))[1]
+            text, evidence = finding.text(), finding.evidence()
+            if isinstance(detail, ClaimGap) and detail.contradicted:
+                # By the repository, whatever the answer was.
+                group, text = "contradicted", f"Turn {finding.turn}. {detail.text}{finding.aside}"
+                evidence = evidence or [detail.excerpt.evidence()]
+            notes[group].append({"text": text, "evidence": evidence})
         covered = self._tested_areas()
         remaining = [area.replace("_", " ") for area in ("understanding", "ownership", "design_reasoning", "job_fit")
                      if area not in covered]
@@ -993,10 +1094,12 @@ class Interviewer:
         """The level of the skill scale that a confirmed answer to this question shows."""
         key = finding.criterion
         purpose = self.purpose(key)
-        if purpose in {"how", "what"}:
-            return 2 if purpose == "how" else 1
+        if purpose == "what":
+            return 1
+        if purpose in {"how", "case", "example"}:
+            return 2
         if self._trusted():
-            return {"change": 3, "why": 3, "adapt": 4}[purpose]
+            return {"change": 3, "why": 3, "adapt": 4, "next": 4}[purpose]
         # A judge that only checks facts cannot tell a reason from a description.
         detail = self.assessment_probes[key][1]
         return 3 if purpose == "why" and detail.explains(finding.quote) else 2
@@ -1153,10 +1256,18 @@ class Interviewer:
                 for label, observed, cutoff, result in details.claim_audit:
                     heuristics.append(_heuristic(f"{name}: {label}", observed, cutoff, result,
                                                  "Résumé count versus committed definitions or supplied unittest log"))
+                for gap in self.gaps.get(name, ()):
+                    heuristics.append(_heuristic(f"{name}: résumé check, {', '.join(gap.topics)}", gap.raw,
+                                                 "any match counts as shown", gap.text, "claim_gaps.py fixed checks"))
                 if details.ownership is not None:
                     ownership = details.ownership
                     positive, negative = attribution.get(name, []), admissions.get(name, [])
                     decision, history = ownership.assess(bool(positive), bool(negative))
+                    credit = next((gap for gap in self.gaps.get(name, ()) if gap.kind == "credit"), None)
+                    if decision == "Author" and credit is not None:
+                        # Commits and good answers cannot show who first wrote code that names another author.
+                        decision, history = "Inconclusive", [credit.excerpt.evidence()]
+                        positive = history + positive
                     outcome["verdict"] = decision
                     outcome["ownership"] = ownership.metrics()
                     if decision == "Author":
@@ -1234,6 +1345,13 @@ class Interviewer:
         if unattributed:
             summary += (f" No commit in {' or '.join(unattributed)} carries the candidate's name or e-mail, and the interview "
                         "did not settle why.")
+        for project in projects:
+            against = [topic for gap in getattr(self, "gaps", {}).get(project["name"], ()) if gap.contradicted for topic in gap.topics]
+            credit = next((gap for gap in getattr(self, "gaps", {}).get(project["name"], ()) if gap.kind == "credit"), None)
+            if against:
+                summary += f" The résumé claims {', '.join(against)} for {project['name']}, which the repository does not have."
+            if credit is not None:
+                summary += f" {project['name']} names {credit.topics[0]} as its author, which leaves its ownership open."
         if best:
             summary += f" {best.text()}"
         if conflicts:

@@ -163,17 +163,17 @@ def interviews(name, bank, candidates, arm="hybrid", design="notes"):
         del os.environ["AI_INTERVIEWER_JUDGE_DESIGN"]
 
 
-# Most important first, so that an early end still leaves the results that decide the next step.
-part("tuning set", lambda: script("probe_judges.py", TESTS / "bank.json", RESULTS / "probe-tuning.jsonl", "reference,answer,whole", "-"))
-part("adapt notes", lambda: script("probe_adapt.py", TESTS / "bank.json", RESULTS / "probe-adapt.jsonl", "-", 100))
+# The final check of the frozen system. The sealed test set is judged once, here.
+part("adversarial", adversarial)
+part("interviews", lambda: interviews("interviews-hybrid", "bank.json", kit / "candidates"))
+part("test set", lambda: script("probe_judges.py", TESTS / "bank-unseen.json", RESULTS / "probe-test.jsonl", "reference,answer,whole", "-"))
 part("claims", lambda: [script("probe_extra.py", "claims", TESTS / f"claims-{name}.json", folder, RESULTS / f"claims-{name}.jsonl", "-")
                         for name, folder in (("samples", kit / "candidates"), ("unseen", UNSEEN))])
 part("styles", lambda: script("probe_extra.py", "styles", TESTS / "styles.json", RESULTS / "styles.jsonl", "-"))
-part("adversarial", adversarial)
-part("interviews", lambda: interviews("interviews-hybrid", "bank.json", kit / "candidates"))
-part("test set", lambda: script("probe_judges.py", TESTS / "bank-unseen.json", RESULTS / "probe-test.jsonl", "reference", "-"))
-part("interviews with the earlier judge", lambda: interviews("interviews-claims", "bank.json", kit / "candidates", design="claims"))
 part("interviews unseen", lambda: interviews("interviews-unseen", "bank-unseen.json", UNSEEN))
+part("matching", lambda: [script("probe_picks.py", TESTS / bank, folder, RESULTS / f"picks-{name}.jsonl", "-", 2)
+                          for name, bank, folder in (("samples", "bank.json", kit / "candidates"), ("unseen", "bank-unseen.json", UNSEEN))])
+part("tuning set", lambda: script("probe_judges.py", TESTS / "bank.json", RESULTS / "probe-tuning.jsonl", "reference", "-"))
 print("setup:", json.dumps(status)[:800])
 if setup_error or failures:
     raise RuntimeError(f"setup {setup_error}; failed parts: {failures}")

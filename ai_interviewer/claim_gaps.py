@@ -1,0 +1,316 @@
+"""Find résumé claims that the repository does not back up, and turn each into something to ask about.
+
+Three fixed checks, with no model:
+1. A technology the résumé says was used, with no trace in the code, the configuration or the history.
+2. A licence or package file that names someone else as the author.
+3. A measured figure that no committed file or build result contains.
+
+A gap is a question to ask, never a verdict. It cannot make anyone "Not Author".
+"""
+
+from dataclasses import dataclass
+import json
+from pathlib import PurePosixPath
+import re
+
+from .ownership import _identity_key, _plain_name
+from .repository import GitReadError
+from .retrieval import SourceExcerpt
+
+# name in the résumé -> what any use of it leaves in a repository
+_IN_CODE = {
+    "Redis": r"redis|jedis|lettuce", "JWT": r"jwt|jsonwebtoken|json web token|jose", "OAuth": r"oauth", "GraphQL": r"graphql|gql",
+    "gRPC": r"grpc", "Kafka": r"kafka", "RabbitMQ": r"rabbit|amqp|pika", "Celery": r"celery", "MongoDB": r"mongo",
+    "PostgreSQL": r"postgres|psycopg|pgx|'pg'|\"pg\"", "MySQL": r"mysql|mariadb", "SQLite": r"sqlite", "Firebase": r"firebase|firestore",
+    "Elasticsearch": r"elastic", "Cassandra": r"cassandra", "DynamoDB": r"dynamo", "Neo4j": r"neo4j", "Supabase": r"supabase",
+    "Prisma": r"prisma", "SQLAlchemy": r"sqlalchemy", "Hibernate": r"hibernate|javax\.persistence|jakarta\.persistence",
+    "WebSocket": r"websocket|socket\.io|ws://|wss://", "WebRTC": r"webrtc|rtcpeer", "Socket.IO": r"socket\.?io", "bcrypt": r"bcrypt",
+    "React": r"react", "Angular": r"angular", "Vue": r"vue", "Svelte": r"svelte", "Next.js": r"next", "Redux": r"redux",
+    "Tailwind": r"tailwind", "Express": r"express", "Flask": r"flask", "Django": r"django", "FastAPI": r"fastapi",
+    "Spring Boot": r"springframework|spring-boot", "Spring": r"spring", "TensorFlow": r"tensorflow", "PyTorch": r"torch", "Keras": r"keras",
+    "scikit-learn": r"sklearn|scikit", "OpenCV": r"cv2|opencv", "pandas": r"pandas", "NumPy": r"numpy", "Spark": r"spark",
+    "Airflow": r"airflow", "LangChain": r"langchain", "OpenAI": r"openai", "Hugging Face": r"transformers|hugging", "Stripe": r"stripe",
+    "OpenMP": r"omp", "MPI": r"mpi", "CUDA": r"cuda", "OpenGL": r"opengl|glfw|glad|glut", "Protobuf": r"proto",
+    "Selenium": r"selenium", "Cypress": r"cypress", "Playwright": r"playwright", "Jest": r"jest", "pytest": r"pytest",
+    "JUnit": r"junit", "Docker Compose": r"services:", "Docker": r"^\s*FROM\s|docker",
+}
+# These can live outside the repository, so finding nothing leaves the claim open.
+_OUTSIDE = {
+    "Kubernetes": r"kubernetes|k8s|kubectl|apiVersion:|helm", "AWS": r"aws|boto|amazonaws|lambda_handler", "Azure": r"azure",
+    "GCP": r"gcp|gcloud|googleapis|google\.cloud", "Google Cloud": r"gcp|gcloud|googleapis|google\.cloud", "Terraform": r"terraform",
+    "Ansible": r"ansible", "Jenkins": r"jenkins|pipeline \{", "GitHub Actions": r"runs-on:", "Nginx": r"nginx", "Heroku": r"heroku|^web:",
+    "Vercel": r"vercel", "Netlify": r"netlify", "Prometheus": r"prometheus", "Grafana": r"grafana",
+}
+_TECHNOLOGIES = _IN_CODE | _OUTSIDE
+# "no Flask", "instead of Redis", "Redis-like", "such as JUnit were not allowed": the claim is not that it was used.
+_NOT_USED = re.compile(r"\b(?:no|not|never|without|avoid\w*|instead|rather|unlike|like|than|similar|inspired|such as|replac\w*|"
+                       r"clone|alternative|allowed|compatible|from scratch)\b|-(?:like|style|free|compatible|inspired)\b", re.I)
+_PROSE = re.compile(r"(?:^|/)(?:docs?|documentation)/|\.(?:md|markdown|rst|adoc)$|(?:^|/)(?:readme|licen[cs]e|copying|notice|"
+                    r"changelog|changes|history|todo|roadmap)[^/]*$", re.I)
+_COMMENT = ("#", "//", "/*", "*", "<!--", ";", "--")
+_PLANNED_HEADING = re.compile(r"\b(?:to[ -]?dos?|roadmap|planned|plans?|future|next steps?|not (?:yet )?(?:done|implemented|finished)|"
+                              r"ideas?|later|wish ?list|coming soon|upcoming|missing)\b", re.I)
+_PLANNED_LINE = re.compile(r"^\s*(?:[-*+]\s*)?\[ \]|\b(?:not (?:yet )?(?:implemented|done|finished|supported|built|added)|planned|"
+                           r"to[ -]?do|coming soon|not yet|in future|future work)\b", re.I)
+_COPYRIGHT = re.compile(r"copyright\s+(?:\(c\)|©|&copy;)?\s*(?:\d{4}(?:\s*[-–,]\s*(?:\d{4}|present))*)?,?\s*(?:by\s+)?([^\n<(]{2,60})", re.I)
+_NOBODY = re.compile(r"\[|<|\{|\b(?:authors?|contributors|holders?|owner|foundation|name|notice|your|all rights|project|license[ds]?|"
+                     r"law|and|or|the|inc|ltd|llc|corp\w*|university|institute|college|team|club|lab)\b", re.I)
+_FIGURE = re.compile(r"(?<![\w./])(?:\d[\d,]*(?:\.\d+)?)\s*(?:%|percent\b|x\b(?= (?:faster|slower|speed|better|less|more|improvement))|"
+                     r"times (?:faster|slower|better)|(?:ms|milliseconds|seconds)\b|(?:k|thousand|million|billion)?\s*(?:\w+/(?:s|sec|second)\b|"
+                     r"(?:requests|reads|writes|queries|messages|operations|ops|users|downloads|transactions|records)\b))", re.I)
+_CONCEDED = re.compile(
+    r"\b(?:I|we)(?:.ve| have)? (?:actually |honestly |really )?(?:did not|didn.t|have not|haven.t|never|not) (?:\w+ ){0,3}?"
+    r"(?:implement|add|buil[dt]|finish|use|deploy|measure|do|done|get|got|wr[io]te|written|start)\w*"
+    r"|\bnot (?:actually |really )?(?:implemented|built|done|finished|there|added|in the (?:code|repo\w*|project))(?: yet)?\b"
+    r"|\b(?:only|just|still) (?:a plan|planned|an idea|on (?:the|my) (?:list|roadmap)|to[- ]?do)\b"
+    r"|\b(?:it|that|this)(?:.s| is| was) (?:only |just |still )?(?:planned|a plan|an idea|a to[- ]?do)\b", re.I)
+
+
+@dataclass(frozen=True)
+class ClaimGap:
+    kind: str                # planned, absent, open, credit or figure
+    topics: tuple[str, ...]
+    claims: tuple            # the ResumeClaim objects it concerns
+    text: str                # one plain sentence for the brief
+    excerpt: SourceExcerpt | None   # the committed lines behind it, when there are any
+    raw: str = ""            # what was measured, for the heuristics list
+
+    @property
+    def contradicted(self):
+        return self.kind in {"planned", "absent"}
+
+    def questions(self, project):
+        topics = _join(self.topics)
+        if self.kind == "credit":
+            place = self.excerpt.source.path
+            return (f"In {project}, {place} names {topics}, not you. Which parts did you write yourself, and which came from there?",
+                    f"Which part of {project} would not exist without you, and what was the hardest thing about it?")
+        if self.kind == "figure":
+            return (f"Your résumé gives the figure \"{topics}\" for {project}. How did you measure it, on what machine and with what input?",
+                    f"What would someone have to run in {project} to see \"{topics}\" for themselves?")
+        found = (f"{self.excerpt.source.path} lists {'it' if len(self.topics) == 1 else 'them'} as not done yet"
+                 if self.kind == "planned" else "I could not find it in the repository" if len(self.topics) == 1
+                 else "I could not find them in the repository")
+        return (f"Your résumé says you used {topics} in {project}, but {found}. What did you actually build, and where is it?",
+                f"If you added {self.topics[0]} to {project} now, which file would change first, and what could go wrong?")
+
+    def result(self, answer, paths):
+        """One plain sentence on the answer. It repeats what was checked and accuses nobody."""
+        topics = _join(self.topics)
+        if self.kind == "credit":
+            return (f"The candidate's account is recorded. {self.excerpt.source.path} names {topics}, "
+                    "so the repository alone cannot show who wrote the project.")
+        if self.kind == "figure":
+            return f"The candidate's account is recorded. No committed file or build result shows the figure \"{topics}\"."
+        if _CONCEDED.search(answer):
+            return f"The candidate says this part is not built, which agrees with the repository. The résumé claims {topics}."
+        named = next((path for path in sorted(paths, key=len, reverse=True)
+                      if len(PurePosixPath(path).stem) > 2 and re.search(rf"(?<![\w/]){re.escape(PurePosixPath(path).name)}(?!\w)", answer, re.I)),
+                     None)
+        if named is not None:
+            return f"The answer points to {named}, but no committed code there or elsewhere shows {topics}."
+        where = "is listed as not done" if self.kind == "planned" else "was not found in the repository"
+        return f"The answer does not say where {topics} can be seen. It {where}." if len(self.topics) == 1 else (
+            f"The answer does not say where {topics} can be seen. They {where.replace('is ', 'are ').replace('was ', 'were ')}.")
+
+    def reason(self, project):
+        return {"planned": f"The résumé claims {_join(self.topics)}, and the project's own notes list {'it' if len(self.topics) == 1 else 'them'} as not done.",
+                "absent": f"The résumé claims {_join(self.topics)}, and nothing in {project} or its history shows {'it' if len(self.topics) == 1 else 'them'}.",
+                "open": f"The résumé claims {_join(self.topics)}, and {project} does not show {'it' if len(self.topics) == 1 else 'them'}.",
+                "credit": f"{project} names someone else as its author, so this asks what the candidate wrote.",
+                "figure": "The résumé gives a measured figure that nothing supplied can confirm."}[self.kind]
+
+
+def _join(items):
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def _clauses(text):
+    """Split at sentence ends, semicolons and colons, never inside a name such as Node.js."""
+    return re.split(r"[;:]|\.(?=\s|$)", text)
+
+
+def claimed_technologies(text):
+    """The technologies a claim says were used, in reading order."""
+    found = {}
+    for clause in _clauses(text):
+        if _NOT_USED.search(clause):
+            continue
+        for name in _TECHNOLOGIES:
+            flags = 0 if name in {"React", "Express", "Spring", "Spark", "Flask", "Vue", "Celery", "Stripe", "Jest", "MPI", "Cypress"} else re.I
+            match = re.search(rf"(?<![\w.-]){re.escape(name)}(?:s|DB|\.js)?(?![\w+-])", clause, flags)
+            if match:
+                found[name] = text.index(clause) + match.start()
+    names = sorted(found, key=found.get)
+    return [name for name in names if not any(name != other and name in other for other in names)]
+
+
+def _heading_above(lines, number):
+    return next((line for line in reversed(lines[:number - 1]) if re.match(r"\s*#{1,6}\s|\s*[=-]{3,}\s*$", line)), "")
+
+
+def _trace(repository, name):
+    """(code or configuration shows it, the line that lists it as not done, whether only words mention it)."""
+    pattern = _TECHNOLOGIES[name]
+    snapshot, planned, prose = repository.snapshot, None, False
+    # A file name such as Dockerfile or k8s/ is a trace too.
+    token = re.compile(re.escape(name.split()[0].casefold()) + ("|k8s" if name == "Kubernetes" else ""))
+    names, limit = snapshot.source_paths()
+    if limit is not None:
+        raise GitReadError(limit)
+    if any(token.search(path.casefold()) and not _PROSE.search(path) for path in names):
+        return True, None, False
+    mention = re.compile(rf"{pattern}|{re.escape(name)}", re.I)
+    for path in snapshot.search(f"{pattern}|{re.escape(name)}"):
+        source = snapshot.read_source(path)
+        if source is None:   # too large or not text: do not claim to know
+            return True, None, False
+        for number, line in enumerate(source.lines, 1):
+            if not mention.search(line):
+                continue
+            if not _PROSE.search(path):
+                if not line.lstrip().startswith(_COMMENT) or re.match(r"\s*#\s*include\b", line):
+                    return True, None, False
+                prose = True   # only a comment speaks of it, so the claim stays open
+                continue
+            prose = True
+            if planned is None and (_PLANNED_LINE.search(line) or (re.match(r"\s*[-*+]\s", line)
+                                    and _PLANNED_HEADING.search(_heading_above(source.lines, number)))):
+                planned = SourceExcerpt(source, number, number, line)
+    return False, planned, prose
+
+
+def _technology_gaps(project, claims, excerpt_for):
+    repository, checked, missing = project.repository, {}, {}
+    for claim in claims:
+        for name in claimed_technologies(claim.text):
+            try:
+                if name not in checked:
+                    used, planned, prose = _trace(repository, name)
+                    if not used and planned is None and not prose:
+                        # Removed code still counts as having been built.
+                        used = any(not _PROSE.search(path) for path in repository.snapshot.search_history(_TECHNOLOGIES[name]))
+                    checked[name] = used, planned, prose
+            except GitReadError:
+                checked[name] = True, None, False
+            used, planned, prose = checked[name]
+            if used:
+                continue
+            kind = "planned" if planned else "open" if name in _OUTSIDE or prose or not repository.history.complete else "absent"
+            missing.setdefault(kind, []).append((name, claim, planned))
+    gaps = []
+    for kind in ("planned", "absent", "open"):
+        found = missing.get(kind, [])
+        if not found:
+            continue
+        topics = tuple(dict.fromkeys(name for name, _, _ in found))
+        concerned = tuple(dict.fromkeys(claim for _, claim, _ in found))
+        excerpt = found[0][2] or excerpt_for(concerned[0].text)
+        if kind == "planned":
+            text = " ".join(f"The résumé claims {name}, but {planned.source.path} line {planned.first} lists it as not done: "
+                            f"\"{' '.join(planned.text.split())[:160]}\"." for name, _, planned in found)
+        else:
+            text = (f"The résumé claims {_join(topics)}. No committed code or configuration"
+                    + (" and no earlier commit" if kind == "absent" else "") + f" shows {'it' if len(topics) == 1 else 'them'}.")
+        gaps.append((ClaimGap(kind, topics, concerned, text, excerpt, "0 matching lines outside comments and documentation"),
+                     [planned for _, _, planned in found if planned]))
+    return gaps
+
+
+def candidate_names(resume_text, urls):
+    """The name on the résumé, the e-mail alias and the account that holds the repository."""
+    header = [line for line in resume_text.splitlines() if line.strip()][:2]
+    name = _plain_name(re.sub(r"^\s*#+\s*", "", header[0]).split("|", 1)[0]) if header else ""
+    emails = re.findall(r"([\w.+-]+)@", " ".join(header))
+    owners = [parts[-2] for url in urls if len(parts := url.rstrip("/").split("/")) >= 2]
+    return [name, *emails, *owners]
+
+
+def _credits(repository):
+    """(name, cited line) for each author the project's own top-level files give."""
+    names, _ = repository.snapshot.source_paths()
+    # A package file says more than a licence line, so it comes first.
+    for path in sorted((path for path in names if "/" not in path), key=lambda path: (_PROSE.search(path) is not None, path)):
+        name = path.casefold()
+        if re.match(r"(?:licen[cs]e|copying|notice)\b", name):
+            pattern = _COPYRIGHT
+        elif name == "package.json":
+            pattern = re.compile(r"\"author\"\s*:\s*(?:\{\s*\"name\"\s*:\s*)?\"([^\"<(]{2,60})")
+        elif name in {"cargo.toml", "pyproject.toml", "setup.py", "setup.cfg"}:
+            pattern = re.compile(r"\bauthors?\s*=\s*\[?\s*(?:\{\s*name\s*=\s*)?[\"']([^\"'<(]{2,60})")
+        else:
+            continue
+        try:
+            source = repository.snapshot.read_source(path)
+        except GitReadError:
+            continue
+        for number, line in enumerate(source.lines[:200] if source else (), 1):
+            match = pattern.search(line)
+            person = match.group(1).strip(" .,;:-*/") if match else ""
+            if person and not _NOBODY.search(person) and re.search(r"[^\W\d_]{2}", person):
+                yield person, SourceExcerpt(source, number, number, line)
+                break
+
+
+def _credit_gap(project, candidate_names):
+    own = {_identity_key(name) for name in candidate_names if name}
+    others = {}
+    for person, excerpt in _credits(project.repository):
+        key = _identity_key(_plain_name(person))
+        if any(key == name or (len(key) > 3 and (key in name or name in key)) for name in own):
+            return None   # the candidate is named, alone or with others
+        others.setdefault(person, excerpt)
+    if not others:
+        return None
+    person, excerpt = next(iter(others.items()))
+    role = "as the copyright holder" if _PROSE.search(excerpt.source.path) else "as the author"
+    text = f"{excerpt.source.path} names {person} {role}, not the candidate."
+    try:
+        about = json.loads(excerpt.source.text).get("description") if excerpt.source.path == "package.json" else None
+    except (ValueError, AttributeError):
+        about = None
+    if isinstance(about, str) and about.strip():
+        text += f" It describes the code as \"{' '.join(about.split())[:160]}\"."
+    text += " This can have an innocent reason, such as a template or a teammate, so ask about it."
+    return ClaimGap("credit", (person,), (), text, excerpt, f"{len(others)} other name(s), candidate not named")
+
+
+def _figure_gap(claims, build):
+    build_text = _build_text(build)
+    for claim in claims:
+        for match in _FIGURE.finditer(claim.text):
+            figure = " ".join(match.group().split())
+            digits = re.match(r"[\d,.]+", figure).group().rstrip(".,")
+            forms = {digits, digits.replace(",", "")}
+            if any(re.search(rf"(?<![\d.,]){re.escape(form)}(?![\d]|[.,]\d)", build_text) for form in forms):
+                continue
+            seen = ("The build and run output do not show it" if build_text and build.get("status") == "success"
+                    else "The recorded build failed, so there is no run to compare it with" if build.get("status") == "failure"
+                    else "There is no run output to compare it with")
+            return ClaimGap("figure", (figure,), (claim,), f"The résumé gives the figure \"{figure}\" ({claim.text.rstrip('.')}). "
+                            f"{seen}, so ask how it was measured.", None, "not in the build or run output")
+    return None
+
+
+def _build_text(build):
+    text = ""
+    for key in ("build_log_path", "run_output_path"):
+        try:
+            with open(build[key], encoding="utf-8", errors="replace") as log:
+                text += log.read(262144)
+        except (KeyError, OSError, TypeError):
+            continue
+    return text
+
+
+def find_gaps(project, claims, build, candidate_names, excerpt_for):
+    """Every gap of one project, the most telling first, with the planned lines behind the first kind."""
+    if project.repository is None:
+        return []
+    technology = _technology_gaps(project, claims, excerpt_for)
+    credit = _credit_gap(project, candidate_names)
+    settled = {claim for gap, _ in technology if gap.contradicted for claim in gap.claims}
+    figure = _figure_gap([claim for claim in claims if claim not in settled], build)
+    if figure is not None:
+        figure = ClaimGap(**{**figure.__dict__, "excerpt": excerpt_for(figure.claims[0].text)})
+    return [*((credit, []) for _ in [0] if credit), *technology, *((figure, []) for _ in [0] if figure)]

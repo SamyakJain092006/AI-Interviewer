@@ -376,6 +376,7 @@ class PreparedProject:
 class Preparation:
     projects: tuple[PreparedProject, ...]
     requirements: dict[str, str]
+    resume_text: str = ""
 
 
 def _reading_order(path: str) -> tuple:
@@ -617,4 +618,4 @@ def prepare(resume: dict, repos: list[dict], job_description: dict, build_result
         projects.append(PreparedProject(match, brief, repository, probe, priority,
                                         ownership, connections, claim_audit))
     return Preparation(tuple(sorted(projects, key=lambda project: (-project.priority[0], -project.priority[1]))),
-                       priorities)
+                       priorities, resume_text)
