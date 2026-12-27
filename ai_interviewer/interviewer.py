@@ -641,6 +641,10 @@ class Interviewer:
                     label = "Dockerfile"
                     texts = (f"{asks} In {path}, what does each step do, and why are the steps in this order?",
                              f"{asks} In {path}, which steps run again when only the source code changes, and why?")
+                elif excerpt.source.path.casefold().endswith(".css"):
+                    label = excerpt.source.path
+                    texts = (f"{asks} In {path}, what do the layout rules from line {excerpt.first} to {excerpt.last} do for the page?",
+                             f"{asks} In {path}, how would the page look without the rules from line {excerpt.first} to {excerpt.last}?")
                 elif function is not None and (function.excerpt.first, function.excerpt.last) == (excerpt.first, excerpt.last):
                     label = function.name
                     texts = (f"{asks} In {path}, how does {label} work, step by step?",

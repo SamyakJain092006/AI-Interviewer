@@ -211,6 +211,8 @@ Limits: `git blame` gives a line to the last person who touched it, so a formatt
 
 Sections 11 and 12 changed which questions are asked. 33 tuning and 51 sealed questions got new answers and blind labels: agreement 94.9% (kappa 0.93) and 90.8% (kappa 0.87). The older questions stay in both sets, marked with whether the current system still asks them.
 
+A second batch followed the changes of section 15: 12 tuning and 28 sealed questions, agreement 91.7% (kappa 0.88) and 88.1% (kappa 0.83).
+
 - Main result: sealed questions that the final system asks, plus the interviewer's own questions, where both labels agree.
 - Also reported: all sealed questions, and the share of answers left out because the labels disagree.
 - One scoring, on the frozen configuration. No change to the system after it.
@@ -231,3 +233,26 @@ Experiment 4 (`tests/realistic/probe_speed.py`), rules fixed before the run:
 - Plain replaces mapped if its peak RAM is lower and all probabilities on the shared sample are identical.
 - Flash replaces plain if the final decision is the same for at least 99% of the tuning answers, the accepted shares of right, partly right and wrong answers each move by at most 1 point, and the 95th percentile of the answer check or of note writing falls by at least 10%. Flash attention changes rounding, so scores can differ slightly.
 - flash512 only if it is at least 10% faster again and VRAM stays under 7 GB.
+
+## 15. The brief and the job requirements
+
+Found by reading all 13 briefs and listing every link between a requirement and code.
+
+- **A false statement:** "Repository material for Docker: `logtally/__main__.py`". The pattern for a Dockerfile's `FROM` ignored case and matched Python's `from … import`. The same pattern could credit Docker to an answer about Python. Docker is now recognised by the file name only.
+- **Requirements without a link although the code shows them.** The word lists that credit an answer were wider than those that choose a question. No question was asked about hash tables in a hash map library, concurrency in go-cache, preflight requests in cors, gradients in micrograd, or limits in p-queue. Now one list serves both. A link needs two matching lines, or one if the project has at least four, and demo and test files do not count. The best match has the most matching lines: for cors it is the function that answers preflight requests.
+- **Own test runners.** Campus Eats uses no known assertion. Test functions are now also found by their name, and candidate_02 is asked about `testRankingOrder`, which they wrote (12 of 12 lines).
+
+| Requirements linked to code | Before | After |
+|---|---:|---:|
+| Seven unseen candidates | 13 of 24 | 21 of 24 |
+| Six samples | 21 of 36 | 22 of 36 |
+
+The three still open on the unseen set are written communication, notebooks and committing often, which no function can show. The word lists were extended after looking at these repositories, so this shows that the change works, not how it does on new ones.
+
+- **Summary:** it gave counts only. It now says which project is closest to the role and what to check first, for example "Jotter API: README.md lists Redis, JWT and Kubernetes as not done".
+- **Key decisions:** the problem statement asks for them. Each project now names one design decision and the candidate's change with the most to explain, with the lines and the commit, and the days between the first and the last commit.
+- Ranking reasons show a decimal score ("0.69 of 2") instead of a fraction.
+
+### Whole interviews after these changes
+
+With a stand-in judge that accepts every good answer (this tests the flow, not the judge): candidates 01, 03, 04 and 06 reach Author, 02 and 05 stay Inconclusive because of the claims in section 7, and the job fit has a level for 22 of 36 requirements, which is every requirement that the code can show. In AI-only mode candidate_01 is finished after 7 questions. `tests/adversarial/fuzz.py`: 156 interviews with a judge that answers at random and fails in 5% of the calls, no problem in the harness.

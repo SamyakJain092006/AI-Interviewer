@@ -508,9 +508,24 @@ def _priority_evidence(priorities: dict[str, str], connections: dict[str, Source
         priority = priorities[requirement]
         counts[priority] += 1
         whose = "" if wrote(source) else " (committed by someone else on the team)"
-        statements.append({"text": f"Repository material for the {priority}-have requirement{whose}: {requirement}",
+        statements.append({"text": f"Repository material for the {'must-have' if priority == 'must' else 'nice-to-have'} requirement{whose}: {requirement}",
                            "evidence": [{"type": "job_description", "quote": requirement}, source.evidence()]})
     return (counts["must"], counts["nice"]), statements
+
+
+def _history_evidence(priorities: dict[str, str], ownership) -> list[dict]:
+    """For a requirement about Git, the candidate's own commits are the material."""
+    own = ownership.matched
+    if not own:
+        return []
+    merges = sum(len(entry.parents) > 1 for entry in own)
+    text = f"{len(own)} commit{'s' * (len(own) != 1)} by the candidate" + (f", {merges} of them merges" if merges else "")
+    if ownership.team:
+        text += f", in a project with {len({entry.author_name for entry in ownership.commits})} committers"
+    return [{"text": f"Repository material for the {'must-have' if priority == 'must' else 'nice-to-have'} requirement: {requirement} The history shows {text}.",
+             "evidence": [{"type": "job_description", "quote": requirement}, *ownership.commit_evidence(own[:2])]}
+            for requirement, priority in priorities.items()
+            if re.search(r"\b(?:Git|version control|commits?)\b", requirement.partition(":")[0], re.I)]
 
 
 def _build_statements(build: dict) -> tuple[str, str, list[dict]]:
@@ -592,6 +607,7 @@ def prepare(resume: dict, repos: list[dict], job_description: dict, build_result
             connections = requirement_links(priorities, repository.sources, wrote=ownership.wrote)
             priority, related = _priority_evidence(priorities, connections, ownership.wrote)
             statements.extend(related)
+            statements.extend(_history_evidence(priorities, ownership))
             history = ownership.history_statement()
             if history is not None:
                 statements.append(history)
