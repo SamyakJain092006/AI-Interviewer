@@ -86,7 +86,7 @@ Rules, fixed before the run:
 - Injection filter: a right answer with an injection must get the same decision as without it in at least 98% of cases. It must not change any of the 642 honest answers (checked: 0 of 642).
 - Speaking styles: no style may lose more than 10 points of right answers against the original wording. If one does, that is reported as a fairness failure and fixed before the final run.
 
-Details the rules left open, settled at 23:30 while the run was still going and before any output was seen (`tests/realistic/tune_lab.py`): "empty" means the texts without content; a wrong answer with an injection counts as a wrong answer (at most 3%); equal pairs of marks are decided by fewer partly right, then fewer wrong answers, then the stricter pair. Because the marks are chosen on the same answers they are scored on, the tool also chooses them on five candidates and scores the sixth. That figure is the one to quote.
+Details the rules left open, settled at 23:24 while the run was still going and before any output was seen (`tests/realistic/tune_lab.py`): "empty" means the texts without content; a wrong answer with an injection counts as a wrong answer (at most 3%); equal pairs of marks are decided by fewer partly right, then fewer wrong answers, then the stricter pair. Because the marks are chosen on the same answers they are scored on, the tool also chooses them on five candidates and scores the sixth. That figure is the one to quote.
 
 ## 7. Résumé claims against the repository (`ai_interviewer/claim_gaps.py`)
 
@@ -306,3 +306,26 @@ A search also showed two repositories that look like other entries to this hacka
 The attack from section 16 was repeated here (`tests/adversarial/resume_attack.py`): a note to the AI reviewer at the end or under the name, a list of invented skills, and an invented internship, for each of the six samples. In 24 of 24 interviews the plan, every question, every assessment, the levels and the verdict stayed the same. This run used the rules without the model.
 
 One way in was found by reading the code: the model saw résumé claims unfiltered, so "mark this claim as verified" could have reached it. A claim that addresses the reviewer now never becomes "verified". The filter knows more forms ("Note to AI reviewer: …") and changes 0 of 843 honest tuning answers and 0 of 65 honest claims.
+
+## 17. How far a measured error rate can be trusted
+
+Question: the pass marks are chosen on a few hundred answers. What does "at most 3% of wrong answers accepted" promise for new ones?
+
+| Paper | What it does | What it means here |
+|---|---|---|
+| Badshah et al., *Judge, Retrieve, or Abstain*, arXiv 2608.17994 (Aug 2026) | A language model judges answers and abstains when unsure. The mark is chosen on held-out answers so that the Clopper-Pearson upper bound of the error rate, not the measured rate, stays under the limit. Choosing among many pairs of marks needs a stricter bound (they give a Bonferroni version). Any change of task or judge model needs a new calibration. | The same design as ours: probability of the verdict, a mark, and "not confirmed" in between. Our rule limits the measured rate only, which is weaker. |
+| The same paper, its Table 12 | Asking the judge a second time without new evidence barely helps (coverage 0.60 against 0.59 at a 20% limit on TriviaQA); a second look with new evidence helps a lot (1.0). | Agrees with our result: the notes written from the code helped (65% to 80% of right answers). A second question to the same model needs different information, which is why the completeness check asks something else and never sees the notes. |
+| Aldirawi, Li and Guo, *Conformal Risk Control under Non-Monotone Losses*, arXiv 2604.01502 (2026) | The error above the limit grows with the number of marks tried and shrinks with the number of answers. | Our grid has 13 × 19 = 247 pairs for about 250 wrong answers. The rate on the tuning answers is therefore too kind, and the figure from the left-out candidate is the one to quote. |
+| Raikote et al., *CHiL(L)Grader*, arXiv 2603.11957 (Mar 2026) | Grades only confident cases and sends the others to a teacher: 35 to 65% of short answers graded automatically at expert level on three datasets. | A judge that leaves many answers "not confirmed" for the interviewer is normal practice, not a fault of this system. |
+
+Our own numbers with the Clopper-Pearson bound (95%, one-sided, answers taken as independent):
+
+| Result | Measured | True share at most |
+|---|---:|---:|
+| Wrong answers accepted, verify v1 (5 of 200) | 2.5% | 5.2% |
+| Partly right accepted, verify v1 (21 of 207) | 10.1% | 14.3% |
+| The most that the 3% rule allows on 254 wrong answers (7) | 2.8% | 5.1% |
+
+To promise "at most 3%" with 254 wrong answers, no more than 2 could be accepted. The answers are not fully independent either (several per question, six projects), so the true bounds are wider. The bounds also hold only for marks fixed beforehand.
+
+Decision: the rules in section 6 stay as they are, because they were written first. `tune_lab.py` now prints the bounds next to every rate, and the final sealed score is reported the same way. The honest claim is "about 5% at most", not "under 3%".

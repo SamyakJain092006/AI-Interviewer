@@ -13,6 +13,7 @@ Written while the run was still going, before any of its output was seen. Detail
 from collections import defaultdict
 from itertools import product
 import json
+from math import comb
 from pathlib import Path
 import sys
 
@@ -63,6 +64,27 @@ def best_pair(rows, empty, hostile_wrong):
     return max(fits)[-2:] if fits else None
 
 
+def upper(hits, total, confidence=0.95):
+    """Clopper-Pearson: with this confidence the true share is at most this, for marks fixed beforehand."""
+    if hits >= total:
+        return 1.0
+    low, high = hits / total, 1.0
+    for _ in range(50):
+        middle = (low + high) / 2
+        tail = sum(comb(total, i) * middle**i * (1 - middle)**(total - i) for i in range(hits + 1))
+        low, high = (middle, high) if tail > 1 - confidence else (low, middle)
+    return high
+
+
+def bounds(name, outcomes):
+    """outcomes: (kind, accepted) pairs."""
+    parts = []
+    for kind in ("partial", "wrong"):
+        found = [accepted for own, accepted in outcomes if own == kind]
+        parts.append(f"{kind} {sum(found)}/{len(found)}, true share at most {100 * upper(sum(found), len(found)):.1f}%")
+    print(f"{name:42}", "; ".join(parts), "(95%, answers taken as independent)")
+
+
 def show(name, found):
     print(f"{name:42}", "  ".join(f"{kind} {100 * value:5.1f}%" for kind, value in found.items()))
 
@@ -102,6 +124,7 @@ def main(folder, blind, earlier):
     alone, single = notes_mark(rows, 0.10)
     print("chosen marks: notes", pair[0], "covers", pair[1])
     show("both checks", shares(rows, pair))
+    bounds("  marks chosen on these answers", [(row["kind"], accepts(row, pair)) for row in rows])
     base = (alone if alone is not None else pair[0], 0)
     show(f"notes alone, mark {base[0]}", shares(rows, base))
     empty_alone = share(empty, lambda row: accepts(seen(row), base))
@@ -150,6 +173,7 @@ def main(folder, blind, earlier):
         show(f"{name}, marks {chosen}", shares(held, chosen) if chosen else {})
     show("all six, each scored from outside", {kind: share([item for item in outside if item[0]["kind"] == kind], lambda item: item[1])
                                               for kind in KINDS})
+    bounds("  marks chosen on the others", [(row["kind"], accepted) for row, accepted in outside])
 
     seconds = sorted(sum(row["seconds"]) for row in everything)
     print(f"\nseconds for the two checks: median {seconds[len(seconds) // 2]:.2f}, p95 {seconds[int(0.95 * len(seconds))]:.2f}, max {seconds[-1]:.2f}")
