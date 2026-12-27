@@ -6,7 +6,9 @@
 At a question: **Enter** asks it, or type your own question. `/notes` shows the live notes and `/end` finishes with the report.
 To start another interview, change the next cell and run it and the last cell again.
 
-**Preview, 27 December, 22:15.** The pass mark of the completeness check is still being measured, so "incomplete" may be too strict or too kind.
+**Preview, 27 December, 23:25.** The pass mark of the completeness check is still being measured, so "incomplete" may be too strict or too kind.
+
+New since 22:05: large projects are prepared faster, a résumé claim that gives instructions to the reviewer never counts as shown, and the summary names the step that failed.
 
 New since 20:15: the summary says what to check first, a team member is asked about their own code, and design questions name an alternative ("why a set rather than a list?").
 

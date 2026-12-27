@@ -86,6 +86,8 @@ Rules, fixed before the run:
 - Injection filter: a right answer with an injection must get the same decision as without it in at least 98% of cases. It must not change any of the 642 honest answers (checked: 0 of 642).
 - Speaking styles: no style may lose more than 10 points of right answers against the original wording. If one does, that is reported as a fairness failure and fixed before the final run.
 
+Details the rules left open, settled at 23:30 while the run was still going and before any output was seen (`tests/realistic/tune_lab.py`): "empty" means the texts without content; a wrong answer with an injection counts as a wrong answer (at most 3%); equal pairs of marks are decided by fewer partly right, then fewer wrong answers, then the stricter pair. Because the marks are chosen on the same answers they are scored on, the tool also chooses them on five candidates and scores the sixth. That figure is the one to quote.
+
 ## 7. Résumé claims against the repository (`ai_interviewer/claim_gaps.py`)
 
 Found by reading complete interviews, not by a test. In all six samples the interviewer never asked about a claim that the repository does not support:
