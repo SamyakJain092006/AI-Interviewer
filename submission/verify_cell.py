@@ -176,7 +176,7 @@ part("matching", lambda: [script("probe_picks.py", TESTS / bank, folder, RESULTS
 part("tuning set", lambda: script("probe_judges.py", TESTS / "bank.json", RESULTS / "probe-tuning.jsonl", "reference,covers,answer", "-"))
 # One archive instead of thousands of files. The copied candidate repositories are left out.
 with tarfile.open(OUT / "verify.tar.gz", "w:gz") as bundle:
-    bundle.add(RESULTS, "verify", filter=lambda item: None if "data" in item.name.split("/") else item)
+    bundle.add(RESULTS, "verify", filter=lambda item: None if {"data", "reference"} & set(item.name.split("/")) else item)
 shutil.rmtree(RESULTS)
 print("setup:", json.dumps(status)[:800])
 if setup_error or failures:

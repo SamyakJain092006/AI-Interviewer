@@ -35,6 +35,12 @@ class ClaimGapTests(unittest.TestCase):
             asked.append((suggestion, self.session.record(answer)))
         return asked
 
+    def test_a_person_named_with_contributors_is_still_named(self):
+        for line in ("Copyright (c) 2012-2017 Corwin Aldaine and the ledger contributors", "Copyright 2024 Corwin Aldaine and others",
+                     "Copyright (c) 2024 Corwin Aldaine, contributors"):
+            self.fixture.commit("LICENSE", f"MIT License\n\n{line}\n")
+            self.assertIn("LICENSE names Corwin Aldaine as the copyright holder", self.start("Built the ledger in Python.")[1]["text"], line)
+
     def test_claim_listed_as_to_do_is_contradicted_with_its_line(self):
         self.fixture.commit("README.md", "# Ledger\n\nPrices.\n\n- [x] totals\n- [ ] Redis cache\n")
         status, statement = self.start(CACHE)

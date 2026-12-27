@@ -130,3 +130,33 @@ Seven résumé claims in the samples give a number of tests. The supplied logs c
 - Which commit to ask about: the newest change with old and new code was chosen. For 5 of 14 projects that was trivial: a reworded comment, `store` to `self.store`, one more constructor argument, `()` to `(void)`, `Map` to `Set`. Now up to 24 changes are read and the one with the most code on both sides wins, with a bonus when the commit message mentions a problem. Examples after: JSON file to append-only lines, LRU by scanning to a list and a map, one bad log line no longer stops the run.
 - Job fit: with a stand-in judge that accepts every good answer, a perfect interview showed about 1.2 of 6 requirements. Causes: an answer counted only for the language of its file, "C++17" did not match C++, and the last questions went to a second "adapt" question. An answer now counts for every requirement that its code shows (fixed word lists), a requirement already shown gets no question of its own, and open must-haves come before further questions on the same project. Same test after the change: about 3.6 of 6.
 - Still blank after a perfect interview: requirements with no trace in the repositories (SQL for candidate_01, Redis and PostgreSQL for candidate_04). That is the intended result.
+
+## 9. The same person under another name or address
+
+Found by rerunning the fairness test on the new claim checks and then reading the name rule by hand.
+
+| Source | What it reports | What it means for this project |
+|---|---|---|
+| [Fry et al. 2020](https://arxiv.org/abs/2003.08349) (38 million Git author IDs) | 14.8 million IDs had an alias. The median was two per developer. | One person with two addresses is the normal case. Our rule treated it as ambiguous and then matched nothing. |
+| [ALFAA](https://arxiv.org/abs/1901.03363) (1 billion commits; abstract read) | Main error sources: commits from different machines, misspellings, organisation names, default values and anonymous IDs. | The same cases are in the new tests. |
+| [Mockus 2026](https://arxiv.org/abs/2607.06183) (preprint; 5.9 billion commits; abstract read) | At global scale the larger danger is merging different people. A weak ID can be resolved inside one project. | We compare names only inside one repository and only against one résumé, and weak matches never count as a match. |
+| [Kim and Diesner 2015](https://arxiv.org/abs/1502.06306) (abstract read) | Matching by initials misidentifies people, and Asian names account for most of the errors. | Initials alone never match. |
+
+Faults in the old rule, each reproduced by a test (`tests/test_names.py`):
+
+- A full name used with two e-mail addresses matched no commit at all, and the brief then said "None of the N commits carries the candidate's name", which was false.
+- "Sharma Priya", "Jose Pena" for José Peña and "Rahul K. Sharma" were other people. In the licence check the brief would have said that the project names someone else.
+
+Now a name is compared by its words, without order, case or accents. Three results: the same person; a longer or shorter full name, accepted only when nobody else in the history fits; and "possible" for one word, initials or a handle such as rsharma. A possible match never supports "Author". It also blocks "Not Author" and the team question, and the brief says which account to ask about.
+
+| Check | Result |
+|---|---|
+| Fairness: 4 identities and 2 other spellings for each of 6 candidates | 36 of 36 interviews identical, rankings equal |
+| Authorship lines of the 13 sample and unseen candidates | unchanged for all real mismatches |
+| Hostile cases, integration, unit tests | 38 of 38, 7 of 7, all pass |
+
+The fairness test had a fault too: it left the old name in committed files, so a renamed candidate really did differ from `package.json`. It now renames files as well.
+
+Limits: a namesake in the same repository would be merged with the candidate. A nickname with no shared word (Bob for Robert) is not recognised and is reported as a different name with "ask about it".
+
+go-cache is now flagged as well ("Patrick Mylund Nielsen and the go-cache contributors"). That makes 9 of the 11 borrowed test projects. Gson and Moshi name a company or nobody. This pattern was added after seeing the miss, so it is not evidence for unseen projects.

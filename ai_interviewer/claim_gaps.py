@@ -14,7 +14,7 @@ import json
 from pathlib import PurePosixPath
 import re
 
-from .ownership import MAJORITY, _MATERIAL, _identity_key, _plain_name
+from .ownership import MAJORITY, _MATERIAL, _identity_key, _plain_name, compare_names
 from .repository import GitReadError
 from .retrieval import SourceExcerpt
 
@@ -287,7 +287,8 @@ def _credits(repository):
             continue
         for number, line in enumerate(source.lines[:200] if source else (), 1):
             match = pattern.search(line)
-            person = match.group(1).strip(" .,;:-*/") if match else ""
+            person = re.sub(r"\s*(?:,|\band\b|&)\s*(?:the\s+|other\s+)*(?:[\w.-]+\s+){0,3}(?:contributors|authors|others)\b.*$", "",
+                            match.group(1), flags=re.I).strip(" .,;:-*/") if match else ""
             if person and not _NOBODY.search(person) and re.search(r"[^\W\d_]{2}", person):
                 yield person, SourceExcerpt(source, number, number, line)
                 break
@@ -298,7 +299,8 @@ def _credit_gap(project, candidate_names):
     others = {}
     for person, excerpt in _credits(project.repository):
         key = _identity_key(_plain_name(person))
-        if any(key == name or (len(key) > 3 and (key in name or name in key)) for name in own):
+        if any(compare_names(_plain_name(person), name) for name in candidate_names if name) or any(
+                key == name or (len(key) > 3 and len(name) > 3 and (key in name or name in key)) for name in own):
             return None   # the candidate is named, alone or with others
         others.setdefault(person, excerpt)
     if not others:
@@ -360,7 +362,7 @@ class ClaimShare:
 def claim_shares(project, claims, excerpts_for):
     """One entry per claim about building something, for projects with commits by the candidate and by others."""
     details, shares = project.ownership, []
-    if details is None or not details.matched or len(details.matched) == len(details.commits) or not details.complete_history:
+    if details is None or not details.matched or details.possible or len(details.matched) == len(details.commits) or not details.complete_history:
         return []
     own, names, blamed = {entry.commit for entry in details.matched}, {entry.commit: entry.author_name for entry in details.commits}, {}
     for claim in claims:

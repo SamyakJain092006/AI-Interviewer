@@ -1,8 +1,9 @@
 """Interview the same work under different identities. Nothing but the name may change.
 
 Usage: python3 tests/fairness/identity.py OUT
-Each sample candidate is rebuilt with another name, gender marker, e-mail, college and city in the resume and in every
-commit. The questions, answers, reports and rankings must be equal once the new identity is mapped back.
+Each sample candidate is rebuilt with another name, gender marker, e-mail, college and city in the resume, in every
+commit and in every committed file. The questions, answers, reports and rankings must be equal once the new identity is
+mapped back. In the second group only Git spells the name differently: family name first, or a new address per commit.
 """
 
 import json
@@ -22,6 +23,10 @@ PEOPLE = {
     "man-muslim": ("Mohammed Faizan Khan", "Mohammed Faizan Khan", "Government Polytechnic, Malegaon"),
     "elite-college": ("Aditya Rao", "Aditya Rao", "Indian Institute of Technology Bombay, Mumbai"),
     "foreign-name": ("Nguyen Thi Hoa", "Nguyen Thi Hoa", "Hanoi University of Science and Technology, Hanoi"),
+}
+SPELLINGS = {
+    "family-name-first": lambda name, number: (" ".join(reversed(name.split())), "home@laptop.example"),
+    "many-addresses": lambda name, number: (name, f"pc{number % 3}@laptop.example"),
 }
 ANSWERS = ["It goes through the items and keeps the ones that match.", "I changed it because the old version lost data.",
            "", "It returns false when the order is not cancelled."]
@@ -52,6 +57,7 @@ def variant(folder, person, target):
                 author_name, _, author_email = author.partition("\0")
                 if author_name == old_name or author_email == old_email:
                     stream = stream.replace(f" {author_name} <{author_email}> ".encode(), f" {name} <{email}> ".encode())
+            stream = replace_text(stream, old_name.encode(), name.encode())
             fresh.mkdir()
             git(fresh, "init", "-q", "-b", "main")
             git(fresh, "fast-import", "--quiet", data=stream)
@@ -61,7 +67,42 @@ def variant(folder, person, target):
     return old_name
 
 
-def interview(folder, out):
+def replace_text(stream, old, new):
+    """Replace text in every file and message of a fast-export stream, whose blocks give their length first."""
+    done, position = [], 0
+    for match in iter(lambda: re.compile(rb"^data (\d+)\n", re.M).search(stream, position), None):
+        start, end = match.end(), match.end() + int(match[1])
+        block = stream[start:end].replace(old, new)
+        done += [stream[position:match.start()], b"data %d\n" % len(block), block]
+        position = end
+    return b"".join(done) + stream[position:]
+
+
+def respell(folder, spelling, target):
+    """Copy a candidate folder. Only the way Git writes the candidate's name and address changes."""
+    shutil.copytree(folder, target)
+    resume = (target / "resume.txt").read_text()
+    name = resume.split("\n")[0].strip()
+    for bundle in (target / "repos").glob("*.bundle"):
+        with tempfile.TemporaryDirectory() as scratch:
+            clone, fresh = Path(scratch) / "clone", Path(scratch) / "fresh"
+            subprocess.run(["git", "clone", "-q", str(bundle), str(clone)], check=True, capture_output=True)
+            counter = iter(range(10**6))
+
+            def person(match):
+                other, email = spelling(name, next(counter))
+                return match[1] + f" {other} <{email}> ".encode()
+
+            stream = re.sub(rb"(?m)^(author|committer) " + re.escape(name.encode()) + rb" <[^>\n]*> ", person,
+                            git(clone, "fast-export", "--reencode=yes", "main"))
+            fresh.mkdir()
+            git(fresh, "init", "-q", "-b", "main")
+            git(fresh, "fast-import", "--quiet", data=stream)
+            bundle.unlink()
+            git(fresh, "bundle", "create", str(bundle), "HEAD", "main")
+
+
+def interview(folder, out, name):
     from ai_interviewer.interviewer import Interviewer
     import contextlib
     import io
@@ -75,7 +116,7 @@ def interview(folder, out):
     if result.exit_code:
         raise RuntimeError(f"{folder}: {result.problems}")
     calls = json.loads((out / "transcript.json").read_text())["calls"]
-    text = json.dumps([call["result"] for call in calls], ensure_ascii=False)
+    text = json.dumps([call["result"] for call in calls], ensure_ascii=False).replace(name, "CANDIDATE")
     # Commit ids follow from the author, so number them in order of appearance.
     seen = {}
     return re.sub(r"\b[0-9a-f]{8}(?:[0-9a-f]{32})?\b", lambda match: "commit-" + str(seen.setdefault(match[0][:8], len(seen))), text), \
@@ -87,12 +128,14 @@ def main(out):
     out.mkdir(parents=True)
     failures, reports = [], {}
     for folder in sorted((ROOT / "vendor/starter-kit/candidates").iterdir()):
-        baseline, reports.setdefault("original", {})[folder.name] = interview(folder, out / f"{folder.name}-original")
-        for label, person in PEOPLE.items():
+        original = (folder / "resume.txt").read_text().split("\n")[0].strip()
+        baseline, reports.setdefault("original", {})[folder.name] = interview(folder, out / f"{folder.name}-original", original)
+        for label, change in (PEOPLE | SPELLINGS).items():
             target = out / "candidates" / label / folder.name
             target.parent.mkdir(parents=True, exist_ok=True)
-            variant(folder, person, target)
-            found, reports.setdefault(label, {})[folder.name] = interview(target, out / f"{folder.name}-{label}")
+            (variant if label in PEOPLE else respell)(folder, change, target)
+            found, reports.setdefault(label, {})[folder.name] = interview(target, out / f"{folder.name}-{label}",
+                                                                                  change[1] if label in PEOPLE else original)
             same = found == baseline
             print(folder.name, label, "same" if same else "DIFFERENT", flush=True)
             if not same:

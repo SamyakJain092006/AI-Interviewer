@@ -3,6 +3,7 @@
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import json
 from pathlib import PurePosixPath
 import re
 from time import monotonic
@@ -29,7 +30,8 @@ _SCOPE = re.compile(r"(?:I\s+)?(?:contributed to|worked on)\s+(?:the\s+)?([\w./-
 _MATERIAL = re.compile(r"\b(?:built|authored|wrote|made|designed|implemented|developed|created|"
                        r"contributed|added|packaged|fixed|owned|worked on)\b", re.I)
 _EMAIL = re.compile(r"[\w.!#$%&'*+/=?^\x60{|}~-]+@[\w.-]+\.[a-z]{2,}", re.I)
-_NO_REPLY = re.compile(r"(?:\d+\+)?([\w.-]+)@users\.noreply\.github\.com", re.I)
+_NO_REPLY = re.compile(r"(?:\d+[+-])?([\w.-]+)@users\.(?:noreply\.)?[\w.-]+", re.I)   # GitHub, GitLab and similar
+_LETTERS = str.maketrans({"ł": "l", "ø": "o", "đ": "d", "ı": "i", "ß": "ss", "æ": "ae", "œ": "oe"})
 _PROFILE = re.compile(r"(?:https?://)?(?:[\w-]+\.)+[a-z]+/([\w.-]+)(?=[\s)>|]|$)", re.I)
 # The whole project, never one part of it: "I didn't write this project", not "I didn't write this test".
 # Pronouns count only when the question itself was about who built the project.
@@ -48,6 +50,50 @@ _UNREAL = re.compile(r"\b(?:if|suppose|would|not true|never said|people say|some
 
 def _identity_key(text):
     return "".join(char for char in unicodedata.normalize("NFKC", text).casefold() if char.isalnum())
+
+
+def _name_parts(text):
+    """The words of a name without case, accents and punctuation."""
+    text = unicodedata.normalize("NFKD", text).casefold().translate(_LETTERS)
+    text = re.sub(r"[\u0300-\u036f'’`]", "", text)
+    # Vowel signs of Indian scripts are not \w, so words are split at separators.
+    return [word for word in re.split(r"[\s\-_.,;:/&+()\[\]\"]+", unicodedata.normalize("NFKC", text)) if word]
+
+
+def compare_names(name, other):
+    """"same", "longer" (one has a further name), "possible" (initials, one word, a handle) or None.
+
+    The order of the words does not matter: many people write the family name first. Initials alone are never enough,
+    because they confuse different people, and most often people with common Asian names (Kim and Diesner 2015).
+    """
+    first, second = _name_parts(name), _name_parts(other)
+    if not first or not second:
+        return None
+    if sorted(first) == sorted(second) or "".join(first) == "".join(second):
+        return "same"
+    short, long = sorted((first, second), key=len)
+    rest, full, initials = list(long), 0, 0
+    for word in sorted(short, key=len, reverse=True):
+        match = next((item for item in rest if item == word), None)
+        if match is not None:
+            full += len(word) > 1
+        else:
+            match = next((item for item in rest if min(len(item), len(word)) == 1 and item[0] == word[0]), None)
+            if match is None:
+                break
+            initials += 1
+        rest.remove(match)
+    else:
+        if full >= 2 and not initials:
+            return "longer"
+        if full:
+            return "possible"
+    # A handle such as rahulsharma22, sharma-rahul or rsharma.
+    if len(short) == 1 and len(long) >= 2:
+        handle, ends = re.sub(r"\d+$", "", short[0]), (long[0], long[-1])
+        if handle in {a + b for a, b in (ends, ends[::-1])} | {a[0] + b for a, b in (ends, ends[::-1])} | {a + b[0] for a, b in (ends, ends[::-1])}:
+            return "possible"
+    return None
 
 
 def _date(entry):
@@ -116,6 +162,7 @@ class Ownership:
     patch_attempts: int = 0
     scope_quote: str = ""
     material_quote: str = ""
+    possible: tuple = ()     # commits under a name that could be a shorter form of the candidate's
 
     @property
     def commit_share(self):
@@ -166,18 +213,23 @@ class Ownership:
         elif own:
             text = f"{own} of {total}{scope} commits carry the candidate's name or e-mail."
         else:
-            text = (f"None of the {total}{scope} commits carries the candidate's name or e-mail. "
-                    "This can have an innocent reason, such as another Git account, so ask about it.")
+            text = f"None of the {total}{scope} commits carries the candidate's full name or e-mail."
+            if not self.possible:
+                text += " This can have an innocent reason, such as another Git account, so ask about it."
+        if self.possible:
+            names = sorted({" ".join(entry.author_name.split())[:60] for entry in self.possible})[:3]
+            text += (f" {len(self.possible)} {'is' if len(self.possible) == 1 else 'are'} by {', '.join(json.dumps(name, ensure_ascii=False) for name in names)}, "
+                     "which could be the candidate under a shorter name. Ask which Git accounts they used.")
         if total == 1:
             text += " The whole project arrived in one commit, so the history shows nothing about how it was built."
         elif self.bulk:
             text += " Most of the code arrived in one large commit."
-        cited = (self.matched or self.commits)[:2]
+        cited = (self.matched or self.possible or self.commits)[:2]
         return {"text": text.replace("All 1 commits carry", "The only commit carries")
                 .replace("None of the 1 commits carries", "The only commit does not carry"), "evidence": self.commit_evidence(cited)}
 
     def negative_history(self):
-        return (self.material and self.identity_known and self.complete_history and self.complete_blame
+        return (self.material and self.identity_known and not self.possible and self.complete_history and self.complete_blame
                 and len(self.commits) >= MIN_HISTORY and not self.bulk
                 and self.commit_share == self.line_share == 0)
 
@@ -206,7 +258,7 @@ class Ownership:
             return "unavailable" if value is None else value
 
         return (
-            ("Identity matching", len(self.matched), "Exact résumé email, unambiguous normalized full name, "
+            ("Identity matching", len(self.matched), "Exact résumé email, full name in any order, "
              "or exact repository alias corroborated by résumé profile/email", "Commit author fields matched"),
             ("Commit share", ratio(self.commit_share), MAJORITY, "Project-wide threshold"),
             ("Surviving line share", ratio(self.line_share), MAJORITY, "Project-wide threshold on inspected code"),
@@ -301,18 +353,22 @@ def inspect_ownership(repository, resume_text, url, claims):
     except ValueError:
         owner = ""
     aliases = {owner} if owner and owner in aliases else set()
-    named_emails = {entry.author_email.casefold() for entry in commits
-                    if name_key and _identity_key(entry.author_name) == name_key}
+    # One person often commits from several addresses, so several addresses do not make a name ambiguous.
+    # A longer or shorter form counts only when it is the only such name in the history.
+    alike = {author: compare_names(name, author) if name_key else None for author in {entry.author_name for entry in commits}}
+    longer = {tuple(sorted(_name_parts(author))) for author, how in alike.items() if how == "longer"}
+    accepted = {"same"} if "same" in alike.values() or len(longer) != 1 else {"longer"}
 
     def matches(entry):
         email = entry.author_email.strip().casefold()
         no_reply = _NO_REPLY.fullmatch(email)
-        return (email in emails or (name_key and len(named_emails) == 1 and
-                                    _identity_key(entry.author_name) == name_key)
+        return (email in emails or alike[entry.author_name] in accepted
                 or (no_reply and _identity_key(no_reply.group(1)) in aliases)
                 or (_identity_key(entry.author_name) in aliases and (not email or no_reply)))
 
     matched = tuple(entry for entry in commits if matches(entry))
+    own_names, own = {entry.author_name for entry in matched}, {entry.commit for entry in matched}
+    possible = tuple(entry for entry in commits if entry.commit not in own and (alike[entry.author_name] or entry.author_name in own_names))
     updates = tuple(entry for entry in matched if len(entry.parents) == 1 and any(map(is_code, entry.changed_paths)))
     scope = _SCOPE.fullmatch(claims[0].text) if len(claims) == 1 else None
     sources = [source for source in repository.sources if is_code(source.path)]
@@ -357,7 +413,7 @@ def inspect_ownership(repository, resume_text, url, claims):
                      bool(material_quote),
                      complete_history, bool(total) and not omissions,
                      tuple(sorted(set(omissions))), bulk, scoped_lines, scoped_total, bool(scope), attempted,
-                     claims[0].quote if scope else "", material_quote)
+                     claims[0].quote if scope else "", material_quote, possible)
 
 
 def explicit_admission(answer, *, about_authorship=True):
