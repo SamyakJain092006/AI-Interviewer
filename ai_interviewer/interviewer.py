@@ -501,8 +501,7 @@ class Interviewer:
             points = [gap.headline() for gap in getattr(self, "gaps", {}).get(name, ())]
             if project.repository is None:
                 points.append("no repository to check it against")
-            if project.brief.get("build_status") == "failure" or project.brief.get("run_status") == "failure":
-                points.append("the build or the run failed")
+            points += [f"the {step} failed" for step in ("build", "run") if project.brief.get(f"{step}_status") == "failure"][:1]
             if details is not None and details.commits and details.identity_known and not details.matched:
                 points.append("no commit carries the candidate's full name")
             if details is not None and details.bulk:
