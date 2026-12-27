@@ -1,9 +1,10 @@
 """Find résumé claims that the repository does not back up, and turn each into something to ask about.
 
-Three fixed checks, with no model:
+Four fixed checks, with no model:
 1. A technology the résumé says was used, with no trace in the code, the configuration or the history.
 2. A licence or package file that names someone else as the author.
 3. A measured figure that no committed file or build result contains.
+4. In a team project, a claimed part whose code was mostly committed by other people.
 
 A gap is a question to ask, never a verdict. It cannot make anyone "Not Author".
 """
@@ -13,7 +14,7 @@ import json
 from pathlib import PurePosixPath
 import re
 
-from .ownership import _identity_key, _plain_name
+from .ownership import MAJORITY, _MATERIAL, _identity_key, _plain_name
 from .repository import GitReadError
 from .retrieval import SourceExcerpt
 
@@ -58,6 +59,11 @@ _NOBODY = re.compile(r"\[|<|\{|\b(?:authors?|contributors|holders?|owner|foundat
 _FIGURE = re.compile(r"(?<![\w./])(?:\d[\d,]*(?:\.\d+)?)\s*(?:%|percent\b|x\b(?= (?:faster|slower|speed|better|less|more|improvement))|"
                      r"times (?:faster|slower|better)|(?:ms|milliseconds|seconds)\b|(?:k|thousand|million|billion)?\s*(?:\w+/(?:s|sec|second)\b|"
                      r"(?:requests|reads|writes|queries|messages|operations|ops|users|downloads|transactions|records)\b))", re.I)
+# "Built the complete backend" claims the whole project. "Built the search" claims a part.
+_WHOLE = re.compile(r"\b(?:complete|entire|whole|full|all (?:of )?the|single-handed\w*|solo|alone|by myself|from scratch)\b", re.I)
+_ABOUT_TESTS = re.compile(r"\b(?:tests?|testing|coverage)\b", re.I)
+OTHERS_SHARE = 0.25   # below this share of the matching lines, a claimed part counts as mostly committed by others
+MIN_CLAIM_LINES = 8   # fewer matching lines than this say nothing about who built a part
 _CONCEDED = re.compile(
     r"\b(?:I|we)(?:.ve| have)? (?:actually |honestly |really )?(?:did not|didn.t|have not|haven.t|never|not) (?:\w+ ){0,3}?"
     r"(?:implement|add|buil[dt]|finish|use|deploy|measure|do|done|get|got|wr[io]te|written|start)\w*"
@@ -68,16 +74,18 @@ _CONCEDED = re.compile(
 
 @dataclass(frozen=True)
 class ClaimGap:
-    kind: str                # planned, absent, open, credit or figure
+    kind: str                # planned, absent, open, credit, team or figure
     topics: tuple[str, ...]
     claims: tuple            # the ResumeClaim objects it concerns
     text: str                # one plain sentence for the brief
     excerpt: SourceExcerpt | None   # the committed lines behind it, when there are any
     raw: str = ""            # what was measured, for the heuristics list
 
+    whole: bool = False      # team: the claim covers the whole project
+
     @property
     def contradicted(self):
-        return self.kind in {"planned", "absent"}
+        return self.kind in {"planned", "absent"} or (self.kind == "team" and self.whole)
 
     def questions(self, project):
         topics = _join(self.topics)
@@ -85,6 +93,10 @@ class ClaimGap:
             place = self.excerpt.source.path
             return (f"In {project}, {place} names {topics}, not you. Which parts did you write yourself, and which came from there?",
                     f"Which part of {project} would not exist without you, and what was the hardest thing about it?")
+        if self.kind == "team":
+            return (f"Your résumé says: \"{_short(self.claims[0].text)}\". In {project}, other people committed most of that code, "
+                    f"for example {self.excerpt.source.path}. Which parts of it did you write yourself?",
+                    f"How did your team split the work on {project}, and what did you decide yourself?")
         if self.kind == "figure":
             return (f"Your résumé gives the figure \"{topics}\" for {project}. How did you measure it, on what machine and with what input?",
                     f"What would someone have to run in {project} to see \"{topics}\" for themselves?")
@@ -100,6 +112,8 @@ class ClaimGap:
         if self.kind == "credit":
             return (f"The candidate's account is recorded. {self.excerpt.source.path} names {topics}, "
                     "so the repository alone cannot show who wrote the project.")
+        if self.kind == "team":
+            return (f"The candidate's account is recorded. {self.raw}, so the history alone does not show this part as theirs.")
         if self.kind == "figure":
             return f"The candidate's account is recorded. No committed file or build result shows the figure \"{topics}\"."
         if _CONCEDED.search(answer):
@@ -117,6 +131,7 @@ class ClaimGap:
         return {"planned": f"The résumé claims {_join(self.topics)}, and the project's own notes list {'it' if len(self.topics) == 1 else 'them'} as not done.",
                 "absent": f"The résumé claims {_join(self.topics)}, and nothing in {project} or its history shows {'it' if len(self.topics) == 1 else 'them'}.",
                 "open": f"The résumé claims {_join(self.topics)}, and {project} does not show {'it' if len(self.topics) == 1 else 'them'}.",
+                "team": f"The résumé claims a part of {project} that other people mostly committed.",
                 "credit": f"{project} names someone else as its author, so this asks what the candidate wrote.",
                 "figure": "The résumé gives a measured figure that nothing supplied can confirm."}[self.kind]
 
@@ -292,6 +307,89 @@ def _figure_gap(claims, build):
     return None
 
 
+def _short(text, limit=110):
+    """The start of a claim, cut at a word, for use inside a question."""
+    text = " ".join(text.replace('"', "'").split()).rstrip(".")
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0].rstrip(",;:(") + "…"
+
+
+@dataclass(frozen=True)
+class ClaimShare:
+    """How many lines of the code that best matches a claim come from the candidate's commits."""
+    claim: object
+    own: int
+    total: int
+    others: tuple[str, ...]
+    excerpt: SourceExcerpt   # the matching function with the smallest share
+
+    @property
+    def share(self):
+        return self.own / self.total
+
+
+def claim_shares(project, claims, excerpts_for):
+    """One entry per claim about building something, for projects with commits by the candidate and by others."""
+    details, shares = project.ownership, []
+    if details is None or not details.matched or len(details.matched) == len(details.commits) or not details.complete_history:
+        return []
+    own, names, blamed = {entry.commit for entry in details.matched}, {entry.commit: entry.author_name for entry in details.commits}, {}
+    for claim in claims:
+        if not _MATERIAL.search(claim.text) or _ABOUT_TESTS.search(claim.text):
+            continue
+        parts, others = [], []
+        for excerpt in excerpts_for(claim.text):
+            source = excerpt.source
+            try:
+                if source.path not in blamed:
+                    blamed[source.path] = project.repository.snapshot.blame_lines(source, timeout=5.0)
+            except GitReadError:
+                parts = []
+                break
+            commits = [blamed[source.path][number] for number in range(excerpt.first, excerpt.last + 1)]
+            parts.append((sum(commit in own for commit in commits), len(commits), excerpt))
+            others += [names.get(commit, "") for commit in commits if commit not in own]
+        total = sum(size for _, size, _ in parts)
+        if total >= MIN_CLAIM_LINES:
+            lowest = min(parts, key=lambda part: (part[0] / part[1], -part[1]))[2]
+            people = tuple(name for name in sorted(set(others), key=lambda name: (-others.count(name), name)) if name)
+            shares.append(ClaimShare(claim, sum(count for count, _, _ in parts), total, people, lowest))
+    return shares
+
+
+def claimed_parts_are_own(shares, claims):
+    """A team member who claims only their own part: every checked claim is mostly their lines, and none covers it all."""
+    return (bool(shares) and all(item.share >= MAJORITY for item in shares)
+            and not any(whole_claim(claim.text) for claim in claims))
+
+
+def whole_claim(text):
+    return bool(_WHOLE.search(text) and _MATERIAL.search(text))
+
+
+def _team_gap(project, shares):
+    details = project.ownership
+    small = [item for item in shares if item.share < OTHERS_SHARE]
+    whole = [item for item in shares if whole_claim(item.claim.text) and (details.line_share or 0) < 0.5
+             and (details.commit_share or 0) < 0.5]
+    if not small and not whole:
+        return None
+    lines = []
+    for item in small:
+        if item not in whole:
+            lines.append(f"The résumé says \"{_short(item.claim.text)}\". Of the {item.total} lines that match it best, {item.own} come from the "
+                         f"candidate's commits. The others were committed by {_join(item.others[:3])}.")
+    for item in whole:
+        lines.append(f"The résumé says \"{_short(item.claim.text)}\", but {len(details.matched)} of {len(details.commits)} commits and "
+                     f"{details.line_share:.0%} of the current lines are the candidate's.")
+    lines.append("Pair work or a shared computer can explain this, so ask.")
+    # Ask about the part with the smallest share. A claim on everything is the wider, less precise question.
+    chosen = min([item for item in small if item not in whole] or whole, key=lambda item: item.share)
+    concerned = tuple(dict.fromkeys(item.claim for item in [chosen, *small, *whole]))
+    return ClaimGap("team", chosen.others[:3], concerned, " ".join(lines), chosen.excerpt,
+                    f"{chosen.own} of the {chosen.total} lines that match this claim best come from the candidate's commits",
+                    bool(whole))
+
+
 def _build_text(build):
     text = ""
     for key in ("build_log_path", "run_output_path"):
@@ -303,14 +401,18 @@ def _build_text(build):
     return text
 
 
-def find_gaps(project, claims, build, candidate_names, excerpt_for):
+def find_gaps(project, claims, build, candidate_names, excerpts_for, shares=()):
     """Every gap of one project, the most telling first, with the planned lines behind the first kind."""
     if project.repository is None:
         return []
+    def excerpt_for(text):
+        return next(iter(excerpts_for(text)), None)
+
     technology = _technology_gaps(project, claims, excerpt_for)
+    team = _team_gap(project, shares) if shares else None
     credit = _credit_gap(project, candidate_names)
     settled = {claim for gap, _ in technology if gap.contradicted for claim in gap.claims}
     figure = _figure_gap([claim for claim in claims if claim not in settled], build)
     if figure is not None:
         figure = ClaimGap(**{**figure.__dict__, "excerpt": excerpt_for(figure.claims[0].text)})
-    return [*((credit, []) for _ in [0] if credit), *technology, *((figure, []) for _ in [0] if figure)]
+    return [(gap, planned) for gap, planned in ((credit, []), *technology, (team, []), (figure, [])) if gap is not None]

@@ -98,7 +98,9 @@ class FlowTests(unittest.TestCase):
         self.start("ai_only")
         good = self.interview(lambda suggestion: "A good answer.")
         self.assertLess(len(good), 10)
-        self.assertEqual({item["area"] for item in good}, {"understanding", "ownership", "design_reasoning", "job_fit"})
+        # Python is shown by the other answers, so it needs no question of its own.
+        self.assertEqual({item["area"] for item in good}, {"understanding", "ownership", "design_reasoning"})
+        self.assertEqual([item["level"] for item in self.session.report()["job_fit"]], [4, None])
         self.start("ai_only")
         self.assertEqual(len(self.interview(lambda suggestion: "")), 4)
 

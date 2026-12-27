@@ -21,7 +21,10 @@ MAJORITY = 0.60
 MIN_SCOPED_LINES = 1
 BULK_LINES = 200
 BULK_SHARE = 0.80
-PATCH_ATTEMPTS = 8
+PATCH_ATTEMPTS = 24
+_CODE_LINE = re.compile(r"[=(){}\[\];]|:$|->|\breturn\b")
+_PROBLEM = re.compile(r"\b(?:fix\w*|bugs?|crash\w*|wrong|instead|avoid\w*|prevent\w*|reject\w*|race|leak\w*|overflow|broken|never|handle\w*|"
+                      r"reused?|limit\w*|safe\w*)\b", re.I)
 _SCOPE = re.compile(r"(?:I\s+)?(?:contributed to|worked on)\s+(?:the\s+)?([\w./-]+)(?:\s+module\.?)?", re.I)
 _MATERIAL = re.compile(r"\b(?:built|authored|wrote|made|designed|implemented|developed|created|"
                        r"contributed|added|packaged|fixed|owned|worked on)\b", re.I)
@@ -178,7 +181,8 @@ class Ownership:
                 and len(self.commits) >= MIN_HISTORY and not self.bulk
                 and self.commit_share == self.line_share == 0)
 
-    def assess(self, corroborated, admissions):
+    def assess(self, corroborated, admissions, own_part=False):
+        """`own_part`: in a team project, the code behind every claim is mostly the candidate's."""
         dominant = (not self.scope_claimed and self.commit_share is not None and self.line_share is not None
                     and self.commit_share >= MAJORITY and self.line_share >= MAJORITY
                     and len(self.updates) >= MIN_UPDATES)
@@ -186,7 +190,8 @@ class Ownership:
                   and len(self.scoped_updates) >= MIN_UPDATES)
         eligible = (self.complete_history and not self.bulk
                     and len(self.commits) >= MIN_HISTORY and corroborated)
-        if eligible and (scoped or (dominant and self.complete_blame)):
+        own_part = own_part and len(self.updates) >= MIN_UPDATES and self.complete_blame
+        if eligible and (scoped or own_part or (dominant and self.complete_blame)):
             evidence = self.commit_evidence(self.scoped_updates[:MIN_UPDATES] if scoped else self.updates[:MIN_UPDATES])
             if scoped:
                 evidence.append({"type": "resume", "quote": self.scope_quote})
@@ -225,12 +230,24 @@ class Ownership:
         )
 
 
+def _substance(changed, subject):
+    """How much there is to explain in a change: lines of code on both sides, and a commit that mentions a problem."""
+    code = [line for line in changed if _CODE_LINE.search(line) and not re.match(r"(?:import|from|#include|using|package)\b", line)]
+    size = len(code) if len(code) <= 30 else 10   # a sweeping change is hard to talk about
+    return min(size, 12) + 6 * bool(_PROBLEM.search(subject)) if len(code) >= 3 else len(code) / 3
+
+
 def _find_hunk(snapshot, entries, scope):
+    """The change of the candidate with the most to explain. Before/after code comes before added code."""
     paths = [(entry, path) for entry in entries for path in sorted(entry.changed_paths)
              if is_code(path) and (scope is None or scope == path)]
-    # Check the newest non-root source updates first. Prefer before/after code over bulk additions.
-    paths.sort(key=lambda item: (not item[0].parents, peripheral(item[1])[0]))
-    fallback = None
+    try:
+        subjects = snapshot.subjects(entries)
+    except GitReadError:
+        subjects = {}
+    # Commits that mention a problem first, then the newest. The first commit of a project has no earlier version.
+    paths.sort(key=lambda item: (not item[0].parents, peripheral(item[1])[0], not _PROBLEM.search(subjects.get(item[0].commit, ""))))
+    best = None
     attempted = 0
     deadline = monotonic() + HUNK_SECONDS
     for entry, path in paths[:PATCH_ATTEMPTS]:
@@ -249,11 +266,11 @@ def _find_hunk(snapshot, entries, scope):
                             and not line[1:].lstrip().startswith(("#", "//", "*")))
             if not changed:
                 continue
-            hunk = CommitHunk(snapshot.repo, entry.commit, path, block, changed, _date(entry) or "")
-            if re.search(r"(?m)^-[^-]", block) and re.search(r"(?m)^\+[^+]", block):
-                return hunk, attempted
-            fallback = fallback or hunk
-    return fallback, attempted
+            both = re.search(r"(?m)^-[^-]", block) and re.search(r"(?m)^\+[^+]", block)
+            rank = (bool(entry.parents), not peripheral(path)[0], bool(both), _substance(changed, subjects.get(entry.commit, "")))
+            if best is None or rank > best[0]:   # equal rank keeps the earlier, newer change
+                best = rank, CommitHunk(snapshot.repo, entry.commit, path, block, changed, _date(entry) or "")
+    return best[1] if best else None, attempted
 
 
 def _plain_name(text):

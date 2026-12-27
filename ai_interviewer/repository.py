@@ -1,5 +1,6 @@
 """Bounded, read-only access to a repository's pinned main commit."""
 
+from collections import Counter
 from dataclasses import dataclass, replace
 import math
 import os
@@ -305,8 +306,17 @@ class Snapshot:
                                   parents=tuple(parents.decode("ascii").split())))
         return tuple(result)
 
-    def blame_counts(self, source: SourceFile, *, timeout: float) -> dict[str, int]:
-        """Count surviving lines by object ID, without trusting local identity remapping."""
+    def subjects(self, commits: tuple[HistoryEntry, ...]) -> dict[str, str]:
+        """The first line of each commit message. Untrusted text: use it to order questions, never to judge."""
+        if not commits:
+            return {}
+        output = _run_git(self.path, ("log", "--topo-order", "--no-notes", "--no-show-signature", "-z", "--format=%H%x00%s",
+                                     f"--max-count={len(commits)}", self.commit, "--"), self.limits)
+        fields = output[:-1].split(b"\0")
+        return {commit.decode("ascii"): subject.decode("utf-8", "replace") for commit, subject in zip(*[iter(fields)] * 2)}
+
+    def blame_lines(self, source: SourceFile, *, timeout: float) -> dict[int, str]:
+        """The commit behind each surviving line, without trusting local identity remapping."""
         if source.commit != self.commit or not _valid_source_path(source.path):
             raise GitReadError("unmatched_source")
         limits = GitLimits(max_command_bytes=self.limits.max_command_bytes,
@@ -314,17 +324,21 @@ class Snapshot:
         output = _run_git(self.path, ("blame", "--incremental", "--no-textconv",
                                      "--ignore-revs-file", "", self.commit, "--", source.path),
                           limits, attributes_commit=self.commit)
-        counts = {}
+        lines = {}
         for line in output.split(b"\n"):
             fields = line.split()
             if len(fields) == 4 and _OBJECT_ID.fullmatch(fields[0]) and all(
                 field.isdigit() for field in fields[1:]
             ):
-                commit = fields[0].decode("ascii")
-                counts[commit] = counts.get(commit, 0) + int(fields[3])
-        if sum(counts.values()) != len(source.lines):
+                first, count = int(fields[2]), int(fields[3])
+                lines.update(dict.fromkeys(range(first, first + count), fields[0].decode("ascii")))
+        if len(lines) != len(source.lines):
             raise GitReadError("incomplete_blame")
-        return counts
+        return lines
+
+    def blame_counts(self, source: SourceFile, *, timeout: float) -> dict[str, int]:
+        """Count surviving lines by object ID."""
+        return dict(Counter(self.blame_lines(source, timeout=timeout).values()))
 
     def read_diff(self, commit: str, paths: tuple[str, ...], *, include_empty: bool = False) -> DiffExcerpt | None:
         if (not paths or not all(_valid_source_path(path) for path in paths)

@@ -24,6 +24,24 @@ _REQUIREMENT_PATTERNS = (
     (r"\bRedis\b", r"\b(?:import\s+redis|from\s+redis|redis\.Redis)\b"),
     (r"\bDocker\b", r"^\s*FROM\s+\S"),
 )
+# Topics that a confirmed answer about matching code also shows, whichever question it answered.
+_SHOWN_BY = _REQUIREMENT_PATTERNS + (
+    (r"\b(?:REST|HTTP|web APIs?|APIs?|Node\.js|back-?end)\b",
+     r"\b(?:HttpExchange|writeHead|send_json|sendJson|pathname|statusCode|Content-Type|Access-Control\S*)\b|\bstatus\s*[(=]\s*\d{3}"
+     r"|\bapp\.(?:get|post|put|delete|route)\b|@(?:Get|Post|Put|Delete|Request)Mapping|\bres\.(?:status|json|send)\b"
+     r"|\bdo_(?:GET|POST|PUT|DELETE|PATCH)\b"),
+    (r"\b(?:data structures?|algorithms?)\b",
+     r"\b(?:hash\w*|buckets?|slots?_?|tombstones?|tree|heap|linked\w*|deque|std::list|unordered_map|HashMap|LinkedHashMap|PriorityQueue|binary search)\b"),
+    (r"\b(?:concurren\w+|multi-?threading|threads?|parallel\w*)\b",
+     r"\b(?:mutex|RWMutex|Lock|RLock|lock_guard|synchronized|Thread|atomic|goroutine|chan)\b|\bgo func\b|\.(?:Lock|RLock|lock|acquire)\(\)"),
+    (r"\b(?:async\w*|event loop|promises?)\b", r"\b(?:async|await|Promise|setTimeout|CompletableFuture)\b|\.then\("),
+    (r"\b(?:operating systems?|system calls?|systems programming|file ?systems?|files)\b",
+     r"\b(?:fopen|fsync|ftruncate|ioctl|tcsetattr|read_dir|readdir|DirEntry|O_\w+|signal|unlink|os\.replace)\b|\bopen\("),
+    (r"\b(?:machine learning|deep learning|neural networks?)\b", r"\b(?:_?backward|grad\w*|loss|tensor|torch|sklearn|neurons?|epochs?)\b"),
+    (r"\b(?:data quality|validation|data cleaning)\b", r"\b(?:ValueError|validat\w+|isNaN|InvalidOperation|duplicates?|skipped|bad line)\b"),
+    (r"\b(?:storage|databases? internals)\b", r"\b(?:wal|append_set|fsync|compact\w*|crc\w*|journal)\b"),
+    (r"\b(?:HTML|CSS|DOM|front-?end)\b", r"\b(?:document\.|addEventListener|querySelector|createElement|classList)"),
+)
 _PYTHON_CONSTRUCTS = (
     (r"(?:\bdict\s*[(\[]|\bDictReader\b)", "dict", ("dict", "dictionary", "DictReader")),
     (r"(?<![.\w])set\s*\(", "set", ("set",)),
@@ -53,12 +71,18 @@ _FRAMEWORKS = {"Flask": "flask", "FastAPI": "fastapi", "Django": "django", "Expr
 
 
 def _contains(text, word):
-    return re.search(rf"(?<![\w+]){re.escape(word)}(?![\w+])", text, re.I) is not None
+    # A version may follow the name: C++17, Python3. "C" is neither C++ nor C#.
+    return re.search(rf"(?<![\w+]){re.escape(word)}(?![A-Za-z_+#])", text, re.I) is not None
 
 
-def names(text, word):
-    """Does a requirement name this technology?"""
-    return _contains(text, word)
+def demonstrates(requirement, path, code):
+    """Does this code show the requirement, so that explaining the code counts for it?"""
+    heading = requirement.partition(":")[0]
+    language = LANGUAGES.get(PurePosixPath(path).suffix.casefold())
+    if language and _contains(heading, language):
+        return True
+    lines = "\n".join(line for line in code.split("\n") if not line.lstrip(" +-").startswith(("#", "//", "*", "/*")))
+    return any(re.search(topic, heading, re.I) and re.search(marker, lines, re.I | re.M) for topic, marker in _SHOWN_BY)
 
 
 def _excerpt(source, first, last):
