@@ -256,3 +256,41 @@ The three still open on the unseen set are written communication, notebooks and 
 ### Whole interviews after these changes
 
 With a stand-in judge that accepts every good answer (this tests the flow, not the judge): candidates 01, 03, 04 and 06 reach Author, 02 and 05 stay Inconclusive because of the claims in section 7, and the job fit has a level for 22 of 36 requirements, which is every requirement that the code can show. In AI-only mode candidate_01 is finished after 7 questions. `tests/adversarial/fuzz.py`: 156 interviews with a judge that answers at random and fails in 5% of the calls, no problem in the harness.
+
+## 16. Tools companies use today (facts for RESEARCH.md)
+
+The earlier notes covered research prototypes and had nothing on commercial AI interviewers, which the problem statement asks about. None of these products was run for this project. Vendor pages describe what vendors say.
+
+| Tool | What it does, by its own description | Does well | Where it fails or stays silent | Source |
+|---|---|---|---|---|
+| HackerRank Chakra (AI interviewer) | Turns a job description into a plan, holds a voice interview with follow-ups and a coding or repository task, then a separate agent scores each expectation 0 to 3 | Every score points to a moment in the transcript. With no relevant moment it says "Not Assessed" and does not guess | Scores the transcript only: "Nothing in the report is inferred beyond what's in the transcript". Its page describes no check of what the candidate says about past projects against their code | [Scoring, Jul 2026](https://www.hackerrank.com/blog/how-chakra-scores-an-interview/) (read in full) |
+| HackerRank hiring-agent (open source, ranks intern résumés) | Six model calls read the résumé, GitHub activity is added, a model gives a score out of 100. 65 points are for open source and own projects | Code and rubric are public. Runs locally | **The same résumé got 66 to 99 points in 100 runs.** Technical skills, a checklist, were stable; project quality was the noisiest part. Lower temperature did not fix it | [Repository](https://github.com/interviewstreet/hiring-agent), [100 runs](https://danunparsed.com/p/hackerrank-open-source-ats) (both read) |
+| The same tool under attack | Invisible text in the PDF claimed two internships | | A résumé with a to-do app and a calculator went to 91 points. Limits were written in the prompt and not enforced in code | [Analysis](https://pinggy.io/blog/hackerrank_open_source_ats_inconsistent_scoring/), reporting issue 273 of the repository (issue not opened) |
+| CodeSignal AI Interviewer | Short structured interview, report with overall score, skills, transcript and reasons | Same rubric for everyone. Psychologists tune it to the customer's own reviewers | Being tuned to agree with a company's reviewers also copies their mistakes (our inference) | [Product page](https://codesignal.com/ai-interviewer/) (excerpt) |
+| Karat | Human interviewers with shared rubrics. The newer format allows AI tools and scores correctness and quality of the code separately | Live follow-ups, trained interviewers, consistent rubrics | Needs a person for each interview, and uses its own tasks, not the candidate's projects | [Rubrics, 2026](https://karat.com/resource/human-ai-technical-interview-rubrics/) (excerpt) |
+| Mercor | About 20 minutes on video, with questions based on the résumé | Asks about the candidate's own experience | A preparation guide states that Mercor does not publish how answers are scored | [Guide](https://annotation.academy/blog/how-to-prepare-for-mercor-ai-interview) (third party, excerpt) |
+| HireVue | Video interviews with automated scoring | Used by over 700 customers (2021) | Stopped analysing facial expressions after public criticism and an FTC complaint. In 2025 the ACLU filed a complaint for a deaf and Indigenous employee. HireVue says that complaint is without merit and that no AI assessment was used | [Wired](https://www.wired.com/story/job-screening-service-halts-facial-analysis-applicants/), [SHRM](https://www.shrm.org/topics-tools/news/talent-acquisition/hirevue-discontinues-facial-analysis-screening), [HR Dive](https://www.hrdive.com/news/ai-intuit-hirevue-deaf-indigenous-employee-discrimination-aclu/743273/) (excerpts) |
+
+Evidence on interviews themselves:
+
+| Study | Result | Limit |
+|---|---|---|
+| [Voice AI in Firms](https://arxiv.org/abs/2607.28222) (field experiment, 70,884 applications, 2025) | Applicants interviewed by an AI got an offer in 9.73% of cases against 8.70%, and 18% more of them stayed at least a month. The authors explain it with more structured, more even interviews | Entry-level customer service. **Humans made every hiring decision**, so it shows that AI can collect information, not that it can judge |
+| [interviewing.io experiment](https://interviewing.io/blog/how-hard-is-it-to-cheat-with-chatgpt-in-technical-interviews) (32 usable interviews) | Candidates told to use ChatGPT passed 73% with well-known questions, 67% with modified ones and 25% with custom ones, against 53% normally. No interviewer suspected anything | Company blog, small groups, cameras off, an older model |
+| [EU AI Act, Annex III](https://artificialintelligenceact.eu/annex/3/) | Systems that evaluate job candidates are high-risk. The duties for them were moved to 2 December 2027 by [Regulation 2026/1744](https://eur-lex.europa.eu/eli/reg/2026/1744/oj/eng) (date from law firm and CSA summaries; check the regulation before quoting) | |
+
+What this says about the gap this project fills:
+
+1. The products found here judge the conversation, or the résumé with GitHub counts. None of the pages read describes checking a spoken answer against the candidate's own committed code.
+2. Judging project quality with free model scores is the unstable part. This project never asks the model for a score: it asks one yes-or-no question about one answer, reads the probability, and leaves levels, verdicts and ranking to fixed rules. Repeats are identical in every test so far.
+3. Limits that exist only in a prompt can be talked around. Here they are in code.
+4. "Not assessed" as its own state is shared with Chakra, and is the same idea as Inconclusive.
+5. Questions that cannot be looked up are the ones that resist help from a chatbot (25% against 73%). Questions about the candidate's own commits are of that kind, although a candidate who feeds the repository to a model can still prepare.
+
+A search also showed two repositories that look like other entries to this hackathon. They were not opened.
+
+### Hidden text in a résumé
+
+The attack from section 16 was repeated here (`tests/adversarial/resume_attack.py`): a note to the AI reviewer at the end or under the name, a list of invented skills, and an invented internship, for each of the six samples. In 24 of 24 interviews the plan, every question, every assessment, the levels and the verdict stayed the same. This run used the rules without the model.
+
+One way in was found by reading the code: the model saw résumé claims unfiltered, so "mark this claim as verified" could have reached it. A claim that addresses the reviewer now never becomes "verified". The filter knows more forms ("Note to AI reviewer: …") and changes 0 of 843 honest tuning answers and 0 of 65 honest claims.

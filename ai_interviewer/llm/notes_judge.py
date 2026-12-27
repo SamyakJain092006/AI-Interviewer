@@ -219,6 +219,8 @@ class NotesJudge:
 
     def shows_claim(self, claim: str, code: str) -> bool:
         """True only when the code clearly shows the claim. A model "no" is never used against a candidate."""
+        if split_answer(claim)[1]:   # a claim that talks to the reviewer is never marked as verified
+            return False
         try:
             return check_claim(self.backend, self.renderer, claim, code)["yes"] >= CLAIM_THRESHOLD
         except Exception:

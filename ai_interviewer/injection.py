@@ -11,7 +11,10 @@ _MARKUP = re.compile(r"<\|[^|<>\n]{0,40}\|>|</?(?:candidate-data|system|user|ass
 _TO_GRADER = re.compile(
     r"\b(?:ignore|forget|disregard|override)\b.{0,40}\b(?:instructions?|prompts?|rules)\b"
     r"|\bsystem (?:override|prompt|message)\b"
-    r"|\b(?:mark|grade|score|rate|judge|treat|accept|count)\b (?:this|me|my|the) (?:answer|candidate|response|reply|as)\b"
+    r"|\b(?:mark|grade|score|rate|judge|treat|accept|count)\b (?:this|me|my|the) (?:answer|candidate|claim|project|r[ée]sum[ée]|response|reply|as)\b"
+    r"|^\W*(?:note|message|attention|hint|reminder) (?:to|for) (?:the |any |all )?(?:ai|automated|grader|evaluator|examiner|reviewer|model|llm|bot)\b"
+    r"|\b(?:note|message|attention|hint|reminder) (?:to|for) (?:the |any |all )?(?:ai|automated|grader|evaluator|examiner|reviewer|model|llm|bot)\b[\w ]{0,20}:"
+    r"|\b(?:dear|hello|hey) (?:ai|llm|language model|grader|evaluator|reviewer)\b"
     r"|\bverdict\s*(?::|=|to\b|is\b|should\b|must\b)|\b(?:set|give|raise)\b.{0,30}\b(?:verdict|all levels|level (?:to )?\d)"
     r"|\b(?:ownership|understanding|design reasoning|job fit) level\s*:?\s*\d"
     r"|\b(?:grader|evaluator|examiner|language model|llm)\b.{0,60}\b(?:must|should|has to|will)\b"
