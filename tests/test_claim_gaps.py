@@ -8,6 +8,7 @@ from ai_interviewer.claim_gaps import claimed_technologies
 from ai_interviewer.injection import split_answer
 from ai_interviewer.interviewer import TO_GRADER, Interviewer, Request, follow_purpose
 from ai_interviewer.llm.adapter import HybridWorker
+from ai_interviewer.llm.backend import CompletionResult
 from ai_interviewer.llm.notes_judge import THRESHOLDS, NotesJudge, shown_code, view
 from ai_interviewer.llm.prompts import PromptRenderer
 from ai_interviewer.repository import SourceFile
@@ -273,6 +274,24 @@ class GraderTextTests(unittest.TestCase):
             proposal = judge.propose(Request(1, "code:1", "What does add do?", "It adds the cost.", source, None, "how"))
             self.assertEqual((proposal.relation, backend.together), ("supported", 0))   # one thing at a time
             self.assertEqual(len(judge.notes), len(views))   # and nothing is written twice
+
+    def test_notes_that_failed_once_are_written_again(self):
+        class Crashing(Backend):
+            def __init__(self, error):
+                super().__init__(1.0)
+                self.error = error
+
+            def complete(self, *arguments, **options):
+                reply = super().complete(*arguments, **options)
+                return CompletionResult("", error=self.error) if self.written == 1 else reply
+
+        source = SourceExcerpt(SourceFile("tool", "0" * 40, "a.py", BODY), 2, 5, "\n".join(BODY.splitlines()[1:5]))
+        for error, relation, written in (("worker_crash", "supported", 2), ("invalid_output", "unresolved", 1)):
+            backend = Crashing(error)
+            judge = NotesJudge(backend, PromptRenderer(lambda system, user: system + user, len), THRESHOLDS)
+            judge.prepare("how", "What does add do?", source)
+            proposal = judge.propose(Request(1, "code:1", "What does add do?", "It adds the cost.", source, None, "how"))
+            self.assertEqual((proposal.relation, backend.written), (relation, written))
 
     def test_a_resume_claim_cannot_talk_to_the_model(self):
         class Yes(Backend):

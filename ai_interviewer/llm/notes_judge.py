@@ -105,6 +105,7 @@ CLAIM = ("You check one claim from a student's resume against excerpts of the pr
 NOTES_SCHEMA = {"type": "object", "properties": {"answer": {"type": "string", "maxLength": 600}},
                 "required": ["answer"], "additionalProperties": False}
 NOTES_TOKENS = 200
+PASSING_ERRORS = ("timeout", "worker_crash", "worker_busy", "backend_error", "out_of_memory")
 # Marks chosen on the T4 with the tuning answers of the six samples, by rules written down first (doc/, 2026-12-27).
 CLAIM_THRESHOLD = 0.95
 # (least probability of yes to support, least probability of no before asking for a second opinion)
@@ -163,9 +164,13 @@ def data_prompt(renderer: PromptRenderer, instructions: str, fields: dict, code:
     return build(code[:low])
 
 
-def write_notes(backend, renderer, purpose, question, code, deadline_s=LIMITS["call_seconds"]) -> str:
+def ask_for_notes(backend, renderer, purpose, question, code, deadline_s=LIMITS["call_seconds"]):
     text = data_prompt(renderer, NOTES[purpose], {"question": question[:LIMITS["question_chars"]]}, code)
-    result = backend.complete(text, schema=NOTES_SCHEMA, max_tokens=NOTES_TOKENS, deadline_s=deadline_s)
+    return backend.complete(text, schema=NOTES_SCHEMA, max_tokens=NOTES_TOKENS, deadline_s=deadline_s)
+
+
+def write_notes(*arguments, **options) -> str:
+    result = ask_for_notes(*arguments, **options)
     return result.value["answer"] if result.value else ""
 
 
@@ -248,7 +253,10 @@ class NotesJudge:
 
     def _notes(self, *key, deadline_s=LIMITS["call_seconds"]) -> str:
         if key[2] and key not in self.notes:
-            self.notes[key] = write_notes(self.backend, self.renderer, *key, deadline_s)
+            result = ask_for_notes(self.backend, self.renderer, *key, deadline_s)
+            if result.error in PASSING_ERRORS:   # the model restarts by itself, so a later call may work
+                return ""
+            self.notes[key] = result.value["answer"] if result.value else ""
         return self.notes.get(key, "")
 
     def choose_code(self, question: str, codes: list[str]) -> int | None:
