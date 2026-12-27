@@ -252,10 +252,13 @@ def select_functions(preparation, *, max_pairs, reserved_questions=()):
         query = terms(" ".join([*(claim.text for claim in project.match.claims),
                                 *preparation.requirements])).keys()
 
+        # In a team project, ask about the candidate's own code before a teammate's.
+        wrote = project.ownership.wrote if project.ownership is not None else lambda excerpt: True
+
         def rank(function):
             excerpt = function.excerpt
             overlap = query & terms(f"{function.name} {excerpt.text}").keys()
-            return (peripheral(excerpt.source.path)[0], weak_name(function.name), -len(overlap),
+            return (not wrote(excerpt), peripheral(excerpt.source.path)[0], weak_name(function.name), -len(overlap),
                     excerpt.source.path, excerpt.first)
 
         functions = sorted((function for source in project.repository.sources
@@ -263,6 +266,7 @@ def select_functions(preparation, *, max_pairs, reserved_questions=()):
         functions = (functions or [function for source in project.repository.sources
                                    for function in function_pool(source, min_lines=1)]
                      or _whole_script(project.repository.sources))
+        functions = [function for function in functions if wrote(function.excerpt)] or functions
         # Overloads and cross-repo paths can produce identical question text.
         # Deduplicate before the per-project cap so asked() can bind each pair.
         unique = {}

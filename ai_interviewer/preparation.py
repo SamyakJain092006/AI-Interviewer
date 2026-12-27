@@ -586,10 +586,10 @@ def prepare(resume: dict, repos: list[dict], job_description: dict, build_result
         if repository is not None:
             overview, described = _overview(repository)
             statements = described + statements
-            connections = requirement_links(priorities, repository.sources)
+            ownership = inspect_ownership(repository, resume_text, descriptor["url"], match.claims)
+            connections = requirement_links(priorities, repository.sources, wrote=ownership.wrote)
             priority, related = _priority_evidence(priorities, connections)
             statements.extend(related)
-            ownership = inspect_ownership(repository, resume_text, descriptor["url"], match.claims)
             history = ownership.history_statement()
             if history is not None:
                 statements.append(history)

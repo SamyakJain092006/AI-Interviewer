@@ -1,7 +1,7 @@
 """Derive scoped attribution signals from the pinned repository and résumé."""
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
 from pathlib import PurePosixPath
@@ -162,7 +162,20 @@ class Ownership:
     patch_attempts: int = 0
     scope_quote: str = ""
     material_quote: str = ""
+    own_lines: dict = field(default_factory=dict)   # path: line numbers from the candidate's commits, in team projects
     possible: tuple = ()     # commits under a name that could be a shorter form of the candidate's
+
+    @property
+    def team(self):
+        """Both the candidate and other people committed here."""
+        return bool(self.matched) and len(self.matched) < len(self.commits)
+
+    def wrote(self, excerpt):
+        """In a team project: are at least half of these lines the candidate's? True when there is nothing to tell apart."""
+        if not self.team or excerpt.source.path not in self.own_lines:
+            return not self.team
+        own = self.own_lines[excerpt.source.path]
+        return 2 * sum(line in own for line in range(excerpt.first, excerpt.last + 1)) >= excerpt.last - excerpt.first + 1
 
     @property
     def commit_share(self):
@@ -381,7 +394,7 @@ def inspect_ownership(repository, resume_text, url, claims):
         omissions.append("tree listing incomplete")
     identities = {entry.commit for entry in commits}
     candidate_ids = {entry.commit for entry in matched}
-    counts = Counter()
+    counts, own_lines = Counter(), {}
     scoped_lines = scoped_total = 0
     deadline = monotonic() + BLAME_SECONDS
     for index, source in enumerate(sources):
@@ -392,11 +405,13 @@ def inspect_ownership(repository, resume_text, url, claims):
             omissions.append(source.path)
             continue
         try:
-            blame = snapshot.blame_counts(source, timeout=remaining)
+            lines = snapshot.blame_lines(source, timeout=remaining)
         except GitReadError:
             omissions.append(source.path)
             continue
+        blame = Counter(lines.values())
         counts.update(blame)
+        own_lines[source.path] = frozenset(line for line, commit in lines.items() if commit in candidate_ids)
         if blame.keys() - identities:
             omissions.append(source.path)
             continue
@@ -413,7 +428,7 @@ def inspect_ownership(repository, resume_text, url, claims):
                      bool(material_quote),
                      complete_history, bool(total) and not omissions,
                      tuple(sorted(set(omissions))), bulk, scoped_lines, scoped_total, bool(scope), attempted,
-                     claims[0].quote if scope else "", material_quote, possible)
+                     claims[0].quote if scope else "", material_quote, own_lines, possible)
 
 
 def explicit_admission(answer, *, about_authorship=True):

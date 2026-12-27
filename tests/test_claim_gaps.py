@@ -179,6 +179,15 @@ class TeamTests(unittest.TestCase):
         project = self.fixture.brief["projects"][0]
         return session.report(), " ".join(questions), project["statements"][0]["text"], project["claims"][0]["status"]
 
+    def test_questions_are_about_the_candidates_own_code(self):
+        for claim in ("Built the ledger with refunds, wallet history and order status.", "Implemented the menu search."):
+            session = self.fixture.start(claim, session=Interviewer(HybridWorker(Judge())))
+            while (suggestion := session.suggest())["question"]:
+                session.asked(suggestion["question"])
+                session.record("A good answer.")
+                if suggestion["area"] in {"understanding", "design_reasoning"} and "what is" not in suggestion["question"]:
+                    self.assertEqual({item["path"] for item in suggestion["evidence"]}, {"search.py"}, suggestion["question"])
+
     def test_claiming_a_teammates_part_is_asked_about_and_accuses_nobody(self):
         report, questions, statement, status = self.interview("Implemented the wallet refund for a cancelled order.")
         self.assertIn("committed by Bo Teammate", statement)

@@ -562,7 +562,7 @@ class Interviewer:
         # A job-fit question about a function that is already asked about adds nothing.
         covered = {(function.excerpt.source.repo, function.excerpt.source.path, function.excerpt.first)
                    for function in functions}
-        job_fallback = []
+        job_fallback, others_code = [], set()
         reserved_requirements = set()
         for project in self.preparation.projects:
             details = project.ownership
@@ -597,7 +597,7 @@ class Interviewer:
                 if place in covered:
                     avoid = {(path, first) for repo, path, first in covered if repo == details.repo}
                     excerpt = requirement_links({requirement: self.requirements[requirement]},
-                                                project.repository.sources, avoid=avoid).get(requirement, excerpt)
+                                                project.repository.sources, avoid=avoid, wrote=details.wrote).get(requirement, excerpt)
                 asks = f'The role asks for "{_short_requirement(requirement)}".'
                 path = f"{details.repo}/{excerpt.source.path}"
                 function = enclosing_function(excerpt.source, excerpt.first)
@@ -614,8 +614,10 @@ class Interviewer:
                     covered.add((details.repo, excerpt.source.path, excerpt.first))
                     reserved_requirements.add(requirement)
                     job_fallback.append(key)
+                    if not details.wrote(excerpt):
+                        others_code.add(key)   # a teammate's code shows little about the candidate, so it comes last
             if job_fallback and len(job) < len(self.preparation.projects):
-                selected = next((key for key in job_fallback if self.assessment_probes[key][0] == name), None)
+                selected = next((key for key in job_fallback if self.assessment_probes[key][0] == name and key not in others_code), None)
                 if selected is not None:
                     job.append(selected)
                     job_fallback.remove(selected)
@@ -623,9 +625,10 @@ class Interviewer:
         # turns for more requirements, and only then for more parts of the same projects.
         first, more = understanding[:len(self.preparation.projects)], understanding[len(self.preparation.projects):]
         columns = (gaps, ownership, design, job, first) if self.opening else (first, gaps, ownership, design, job)
-        must = [key for key in job_fallback if self.requirements[self.assessment_probes[key][1]] == "must"]
-        nice = [key for key in job_fallback if key not in must]
-        return [key for row in zip_longest(*columns) for key in row if key is not None] + must + nice + more
+        ranked = sorted(job_fallback, key=lambda key: (key in others_code, self.requirements[self.assessment_probes[key][1]] != "must"))
+        own = [key for key in ranked if key not in others_code]
+        return ([key for row in zip_longest(*columns) for key in row if key is not None] + own + more
+                + [key for key in ranked if key in others_code])
 
     def suggest(self):
         self._require_started()

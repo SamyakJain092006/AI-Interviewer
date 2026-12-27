@@ -111,10 +111,11 @@ def _excerpt(source, first, last):
     return SourceExcerpt(source, first, last, "\n".join(source.lines[first - 1:last]))
 
 
-def requirement_links(priorities, sources, *, avoid=frozenset()):
+def requirement_links(priorities, sources, *, avoid=frozenset(), wrote=lambda excerpt: True):
     """Find a concrete source marker for each requirement in JD order.
 
-    `avoid` holds the (path, first line) of functions another question already covers.
+    `avoid` holds the (path, first line) of functions another question already covers. `wrote` tells whether an excerpt is
+    the candidate's own code, which comes before a teammate's.
     """
     sources = [source for source in sources if not any("\r" in line for line in source.lines)]
     sources.sort(key=lambda source: peripheral(source.path))
@@ -140,10 +141,17 @@ def requirement_links(priorities, sources, *, avoid=frozenset()):
             if marked and requirement not in linked and not avoid:
                 line = marked[0]
                 linked[requirement] = _excerpt(source, max(1, line - 2), min(len(source.lines), line + 3))
+        if not any(map(wrote, named)):
+            # In a team project: any function of the candidate's own that shows the same thing.
+            named += [function.excerpt for source in ordered for function in function_pool(source, min_lines=MIN_BODY_LINES)
+                      if wrote(function.excerpt) and (source.path, function.excerpt.first) not in avoid
+                      and demonstrates(requirement, source.path, "\n".join(   # with its signature
+                          source.lines[max(0, function.excerpt.first - 3):function.excerpt.last]))]
+        named.sort(key=lambda excerpt: not wrote(excerpt))
         if named:
             # The first function with enough in it to explain, else the first one.
-            linked[requirement] = next((excerpt for excerpt in named
-                                        if excerpt.last - excerpt.first + 1 >= MIN_BODY_LINES), named[0])
+            linked[requirement] = next((excerpt for excerpt in named if wrote(excerpt) == wrote(named[0])
+                                        and excerpt.last - excerpt.first + 1 >= MIN_BODY_LINES), named[0])
         if requirement in linked:
             continue
         available = []
@@ -155,7 +163,7 @@ def requirement_links(priorities, sources, *, avoid=frozenset()):
 
         def rank(function):
             excerpt = function.excerpt
-            return (peripheral(excerpt.source.path)[0], weak_name(function.name),
+            return (not wrote(excerpt), peripheral(excerpt.source.path)[0], weak_name(function.name),
                     excerpt.last - excerpt.first + 1 < MIN_BODY_LINES,
                     -len(wanted & terms(f"{function.name} {excerpt.text}").keys()),
                     excerpt.source.path, excerpt.first)
@@ -247,8 +255,12 @@ def design_choice(project, functions):
         if path.stem.casefold() == "readme" and source.lines:
             documented.extend(("the documented design", _excerpt(source, n, min(n + 2, len(source.lines))))
                               for n in range(1, len(source.lines) + 1))
-    chosen.sort(key=lambda item: peripheral(item[1].source.path)[0])
-    others.sort(key=lambda item: peripheral(item[1].source.path)[0])
+    wrote = project.ownership.wrote if project.ownership is not None else lambda excerpt: True
+    chosen.sort(key=lambda item: (not wrote(item[1]), peripheral(item[1].source.path)[0]))
+    others.sort(key=lambda item: (not wrote(item[1]), peripheral(item[1].source.path)[0]))
+    # The candidate's own code first, even when a teammate's function was chosen for another question.
+    chosen, others = [item for item in chosen if wrote(item[1])], [item for item in chosen if not wrote(item[1])] + others
+    others.sort(key=lambda item: not wrote(item[1]))
     weak = None
     for name, excerpt in chosen + others:
         choice = _construct(name, excerpt)
