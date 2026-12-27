@@ -90,3 +90,28 @@ Three fixed checks, no model: a named technology without a trace in code, config
 | Not found | go-cache ("and the go-cache contributors" hides the name), gson and moshi (company or no name) |
 
 Limits: the list of technologies is fixed (about 75). "Contradicted" is used only for something that must leave a trace in the repository; hosting and deployment stay "unverifiable". A licence can name a teammate or a template author, so the wording says that and asks.
+
+### 7b. Who wrote each claimed part (team projects)
+
+Found the same way. candidate_02 says "Built the complete backend" and "implemented the wallet payment and refund logic". Git shows four authors, 8 of 34 commits by the candidate, and the wallet and the order lifecycle committed by two teammates. The menu search and the inbox, also claimed, are theirs.
+
+Method: for every claim about building something, the three functions that match it best (BM25, as for the claim check), then `git blame` for those lines.
+
+| Claim of candidate_02 | Matching lines by the candidate |
+|---|---:|
+| Order lifecycle, wallet payment and refund | 3 of 32 |
+| Complete backend | 14% (25% of all lines) |
+| Menu search and inbox | 100% |
+
+- Below 25% the brief says so and one question asks which parts they wrote. The limit separates 9–14% from 100% on the only team project in the samples, so it rests on one repository. The status stays "unverifiable", because the matching can be wrong. "Contradicted" is used only for a claim on the whole project when both shares are under half.
+- The reverse was unfair before: a team member who claims only their own part could never reach "Author", because they own less than 60% of the repository. Now the code behind every claim must be at least 60% theirs, with the same demand for good answers.
+
+### 7c. Number of tests
+
+Seven résumé claims in the samples give a number of tests. The supplied logs confirm all seven (unittest, node:test and a custom runner). Read by fixed patterns that also cover pytest, Jest, cargo, Maven and CTest.
+
+## 8. Better questions and fuller job fit
+
+- Which commit to ask about: the newest change with old and new code was chosen. For 5 of 14 projects that was trivial: a reworded comment, `store` to `self.store`, one more constructor argument, `()` to `(void)`, `Map` to `Set`. Now up to 24 changes are read and the one with the most code on both sides wins, with a bonus when the commit message mentions a problem. Examples after: JSON file to append-only lines, LRU by scanning to a list and a map, one bad log line no longer stops the run.
+- Job fit: with a stand-in judge that accepts every good answer, a perfect interview showed about 1.2 of 6 requirements. Causes: an answer counted only for the language of its file, "C++17" did not match C++, and the last questions went to a second "adapt" question. An answer now counts for every requirement that its code shows (fixed word lists), a requirement already shown gets no question of its own, and open must-haves come before further questions on the same project. Same test after the change: about 3.6 of 6.
+- Still blank after a perfect interview: requirements with no trace in the repositories (SQL for candidate_01, Redis and PostgreSQL for candidate_04). That is the intended result.

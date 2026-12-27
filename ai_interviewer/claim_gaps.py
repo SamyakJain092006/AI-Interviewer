@@ -241,6 +241,32 @@ def candidate_names(resume_text, urls):
     return [name, *emails, *owners]
 
 
+_TESTS_CLAIMED = re.compile(r"(?<![\w.,])(\d{1,6})\s+(?:[A-Za-z][\w.-]*\s+){0,4}?tests?\b(?!\s+(?:cases?\s+)?(?:bot|suite|runner)\b)", re.I)
+# How test runners print their total: unittest, node:test, pytest and Jest, cargo, Maven, CTest.
+_TESTS_RUN = (r"^Ran (\d+) tests? in ", r"^(?:#|\u2139) tests (\d+)\s*$", r"^=+ (?:\d+ failed, )?(\d+) passed\b", r"^Tests:.*?(\d+) total\s*$",
+              r"^(\d+) passed, \d+ failed\s*$", r"^test result: \w+\. (\d+) passed;", r"^\[?(?:INFO\] )?Tests run: (\d+), .*[^s]\s*$",
+              r"tests failed out of (\d+)\s*$")
+
+
+def recorded_tests(build):
+    """(number of tests, the log line) when the supplied logs agree on one total, else None."""
+    found = {}
+    for line in _build_text(build).splitlines():
+        for pattern in _TESTS_RUN:
+            match = re.search(pattern, line.strip())
+            if match:
+                found.setdefault(int(match.group(1)), line.strip()[:200])
+    return next(iter(found.items())) if len(found) == 1 else None
+
+
+def test_counts(claims, build):
+    """For each claim with a number of tests: (claim, claimed, recorded, log line)."""
+    recorded = recorded_tests(build)
+    if recorded is None:
+        return []
+    return [(claim, int(match.group(1)), *recorded) for claim in claims if (match := _TESTS_CLAIMED.search(claim.text))]
+
+
 def _credits(repository):
     """(name, cited line) for each author the project's own top-level files give."""
     names, _ = repository.snapshot.source_paths()
@@ -291,6 +317,10 @@ def _credit_gap(project, candidate_names):
 
 
 def _figure_gap(claims, build):
+    for claim, claimed, recorded, line in test_counts(claims, build):
+        if recorded != claimed:
+            return ClaimGap("figure", (f"{claimed} tests",), (claim,), f"The résumé says {claimed} tests, and the supplied log says "
+                            f"\"{line}\". The run may cover only a part, so ask.", None, f"{recorded} in the log")
     build_text = _build_text(build)
     for claim in claims:
         for match in _FIGURE.finditer(claim.text):

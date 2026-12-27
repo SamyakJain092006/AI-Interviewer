@@ -101,6 +101,17 @@ class ClaimGapTests(unittest.TestCase):
         self.assertEqual(status, "unverifiable")
         self.assertIn('the figure "90,000 requests"', statement["text"])
 
+    def test_number_of_tests_is_read_from_the_log(self):
+        log = self.fixture.root / "build.txt"
+        build = [{"repo": "ledger", "status": "success", "run_exit_code": 0, "build_log_path": str(log)}]
+        for text in ("Ran 27 tests in 0.1s\n\nOK", "# tests 27\n# pass 27", "52 lines\n27 passed, 0 failed", "=== 27 passed in 0.12s ===",
+                     "test result: ok. 27 passed; 0 failed;", "Tests: 1 failed, 26 passed, 27 total"):
+            log.write_text(text)
+            self.start("Wrote 27 unit and API tests and a script.", build)
+            self.assertIn("The supplied log confirms the 27 tests on the résumé.",
+                          [item["text"] for item in self.fixture.brief["projects"][0]["statements"]], text)
+        self.assertIn('says 90 tests, and the supplied log says "Tests:', self.start("Wrote 90 tests.", build)[1]["text"])
+
     def test_an_honest_answer_is_heard(self):
         self.fixture.commit("README.md", "# Ledger\n\n- [ ] Redis cache\n")
         self.start(CACHE)

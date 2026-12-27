@@ -40,6 +40,7 @@ def open_session(candidate, worker=Asks()):
 
 
 def rows(candidate):
+    from ai_interviewer.claim_gaps import ClaimGap
     session = open_session(candidate)
     keys = []
     for key in dict.fromkeys([session.opening, *session.schedule]):
@@ -48,7 +49,8 @@ def rows(candidate):
         keys += [key, reviewed, session.code_follow_ups.get(key), harder, session.code_follow_ups.get(harder),
                  session.step_down.get(key)]
     for key in dict.fromkeys(item for item in keys if item is not None):
-        if session.assessment_probes.get(key, (None, None))[1] == "attribution":
+        detail = session.assessment_probes.get(key, (None, None))[1]
+        if detail == "attribution" or isinstance(detail, ClaimGap):   # recorded, never judged by the model
             continue
         kind = session.purpose(key)
         source = session.sources[key]

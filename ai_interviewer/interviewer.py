@@ -21,7 +21,7 @@ from ai_interviewer.general_questions import (enclosing_function, function_pool,
 from ai_interviewer.assessment import (adaptation_questions, claim_terms_grounded, demonstrates, design_choice,
                                        requirement_links)
 from ai_interviewer.injection import split_answer
-from ai_interviewer.claim_gaps import ClaimGap, candidate_names, claim_shares, claimed_parts_are_own, find_gaps, whole_claim
+from ai_interviewer.claim_gaps import ClaimGap, candidate_names, claim_shares, claimed_parts_are_own, find_gaps, test_counts, whole_claim
 from ai_interviewer.ownership import MAJORITY, CommitHunk, explicit_admission
 from ai_interviewer.preparation import prepare, requirements, timeline
 from ai_interviewer.repository import GitReadError, open_snapshot
@@ -934,6 +934,14 @@ class Interviewer:
             def nearest(text):
                 return self.claim_excerpts(text, repo)
 
+            for claim, claimed, recorded, line in test_counts(project.match.claims, builds.get(repo, {})):
+                if claimed == recorded:
+                    logged = {"type": "build", "repo": repo, "quote": line}
+                    brief["statements"].append({"text": f"The supplied log confirms the {claimed} tests on the résumé.",
+                                                "evidence": [{"type": "resume", "quote": claim.quote}, logged]})
+                    for item in brief["claims"]:
+                        if item["claim"] == claim.text:
+                            item["evidence"] = _unique_evidence([*item["evidence"], logged])
             shares = claim_shares(project, project.match.claims, nearest)
             if claimed_parts_are_own(shares, project.match.claims):
                 self.own_part.add(brief["name"])
