@@ -134,8 +134,11 @@ del cells[4:6]
 # The same setup and class, then a driver that sets only the harness environment variables.
 set_cell(4, f"CASES_SHA = {(out / 'cases.sha256').read_text()!r}\n" + (here / "verify_cell.py").read_text())
 write(out / "verify", "ai-interviewer-verify",
-      dataset_sources=[*metadata["dataset_sources"], "samyakjain092006/ai-interviewer-test-cases"])
+      dataset_sources=[*metadata["dataset_sources"], "samyakjain092006/ai-interviewer-test-cases-2"])
 set_cell(4, f"CASES_SHA = {(out / 'cases.sha256').read_text()!r}\n" + (here / "lab_cell.py").read_text())
 write(out / "lab", "ai-interviewer-lab",
-      dataset_sources=[*metadata["dataset_sources"], "samyakjain092006/ai-interviewer-test-cases"])
+      dataset_sources=[*metadata["dataset_sources"], "samyakjain092006/ai-interviewer-test-cases-2"])
+set_cell(4, f"CASES_SHA = {(out / 'cases.sha256').read_text()!r}\n" + (here / "speed_cell.py").read_text())
+write(out / "speed", "ai-interviewer-speed",
+      dataset_sources=[*metadata["dataset_sources"], "samyakjain092006/ai-interviewer-test-cases-2"])
 print(manifest_sha)

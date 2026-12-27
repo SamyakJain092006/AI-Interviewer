@@ -6,7 +6,7 @@ from pathlib import Path
 import tarfile
 
 root = Path(__file__).resolve().parents[1]
-out = root / "runs/submission/cases"
+out = root / "runs/submission/cases-2"
 out.mkdir(parents=True, exist_ok=True)
 vague = "It handles that part of the project, takes the input, processes it and gives the correct output."
 script = {"notes_after_each_turn": True, "turns": [
@@ -30,7 +30,7 @@ with tarfile.open(out / "test-cases.bin", "w:gz", compresslevel=1) as archive:
         info.size = len(data)
         archive.addfile(info, io.BytesIO(data))
 (out / "dataset-metadata.json").write_text(json.dumps({
-    "id": "samyakjain092006/ai-interviewer-test-cases", "title": "ai-interviewer-test-cases",
+    "id": "samyakjain092006/ai-interviewer-test-cases-2", "title": "ai-interviewer-test-cases-2",
     "licenses": [{"name": "other"}]}) + "\n")
 digest = hashlib.sha256((out / "test-cases.bin").read_bytes()).hexdigest()
 (out.parent / "cases.sha256").write_text(digest)

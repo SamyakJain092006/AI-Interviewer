@@ -214,3 +214,20 @@ Sections 11 and 12 changed which questions are asked. 33 tuning and 51 sealed qu
 - Main result: sealed questions that the final system asks, plus the interviewer's own questions, where both labels agree.
 - Also reported: all sealed questions, and the share of answers left out because the labels disagree.
 - One scoring, on the frozen configuration. No change to the system after it.
+
+## 14. Memory and speed
+
+The problem statement gives 10 of 80 system points for lower memory and faster replies. Where the time and the memory went, from our own T4 runs:
+
+- Model start: about 20 s, of which **17.3 s hashed the 6 GB file** and 2.7 s loaded it (`verification_seconds`, `load_seconds`, acc2 run of 26 Dec). Every interview did this again, although the setup cell had just checked the same read-only file.
+- RAM 7.8 GB: llama.cpp maps the model file by default and on Linux reads all of it into memory ([loader source](https://github.com/ggml-org/llama.cpp), [discussion 19163](https://github.com/ggml-org/llama.cpp/discussions/19163)), even when every layer is on the GPU.
+- Ranking loaded the model for 29 s and used 6.3 GB of VRAM. It follows fixed rules and never calls the model.
+
+Changes: the setup cell passes on what it checked (place, size, time, inode, SHA-256) and an interview hashes the model only when one of them differs; `use_mmap` is off; the ranking starts without the model.
+
+Experiment 4 (`tests/realistic/probe_speed.py`), rules fixed before the run:
+
+- Settings: mapped (as before), plain (no mapping), flash (plain with flash attention), flash512 (flash with a larger physical batch).
+- Plain replaces mapped if its peak RAM is lower and all probabilities on the shared sample are identical.
+- Flash replaces plain if the final decision is the same for at least 99% of the tuning answers, the accepted shares of right, partly right and wrong answers each move by at most 1 point, and the 95th percentile of the answer check or of note writing falls by at least 10%. Flash attention changes rounding, so scores can differ slightly.
+- flash512 only if it is at least 10% faster again and VRAM stays under 7 GB.
