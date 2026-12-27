@@ -85,7 +85,8 @@ CPU result on 12 tuning questions of each kind, answers with agreeing labels, pa
 
 - The accepted wrong answer: the model's own notes misread `Store::compact` and agreed with the mistake (`candidate_06:design_reasoning:4`).
 - One rejected right answer exposed a bad question: "why does createInput use a set?", where `set` is a helper function. Collections are now detected per language.
-- Tried for "adapt": notes that only describe the code (`tests/realistic/probe_adapt.py`). Wrong accepted 0/8 instead of 1/8, right accepted 8/12 instead of 10/12 (all 12 right answers, labels not filtered). Not adopted on this evidence.
+- Tried for "adapt": notes that only describe the code (`tests/realistic/probe_adapt.py`). Over all 12 questions without filtering labels, wrong accepted 0/12 instead of 1/12, right accepted 8/12 instead of 10/12, partial 1/12 instead of 0/12. Not adopted on this evidence.
+- Adopted for "why": notes that state facts about the code and no guessed reason (`tests/realistic/probe_why.py`). Over 12 questions without filtering labels, right accepted 11/12 instead of 8/12, partial 1/12 instead of 0/12, wrong 0/12 in both. The table above is from before this change.
 
 ## 6. Fairness
 

@@ -29,8 +29,10 @@ NOTES = {
     "what": _WRITE + "Answer the question from the shown text only, in one or two short plain sentences. " + _JSON,
     "change": _WRITE + _DIFF + "In two or three short plain sentences, say what the old version did or lacked, what the new "
               "version does, and the most likely reason for the change. " + _JSON,
-    "why": _WRITE + "In two or three short plain sentences, give the technical reasons for this choice that fit the shown "
-           "code, and what would go wrong without it. " + _JSON,
+    # A guessed reason made the check reject other sound reasons, so these notes only state facts.
+    "why": _WRITE + "Do not guess a reason. In three or four short plain sentences, say exactly what the part of the code named "
+           "in the question does here: what goes into it, what comes out, which other parts depend on it, and what the code does "
+           "when something fails. " + _JSON,
     "adapt": _WRITE + "In two or three short plain sentences, say whether the shown code copes with the new situation, and name "
              "the concrete change to this code that would meet it. " + _JSON,
 }
@@ -43,9 +45,11 @@ CHECKS = {
     "change": _CHECK + _DIFF + "Does the answer explain this change? Answer yes only if it says correctly what the old version "
               "did or lacked and gives a reason for the change that fits the two versions, even if the notes give another "
               "reason. Answer no if it gets the old or the new behaviour wrong. " + _STYLE + _FORM,
-    "why": _CHECK + "Does the answer explain why the code is built this way? Answer yes only if it gives a specific technical "
-           "reason that fits the shown code, even if the notes give another reason. Answer no if its reason conflicts with "
-           "the code, or if it only describes what the code does. " + _STYLE + _FORM,
+    "why": _CHECK.replace("The notes were written", "The notes say what the code does and were written") +
+           "Judge in two steps. First, does what the answer says about the code match the code and the notes? Second, does it "
+           "give a specific technical reason or benefit for building it this way? Answer yes only if both hold. Answer no if it "
+           "says something that the code or the notes contradict, or if it only describes steps without any reason or benefit. "
+           + _STYLE + _FORM,
     "adapt": _CHECK + "Does the answer show how this code would meet the new situation? Answer yes only if it describes the "
              "current code correctly and names a specific change that would meet the situation, or shows correctly that the "
              "code already copes. A sound change that the notes do not mention also counts. Answer no if it misreads the "
