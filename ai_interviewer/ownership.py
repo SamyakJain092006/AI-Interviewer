@@ -237,6 +237,9 @@ class Ownership:
             text += " The whole project arrived in one commit, so the history shows nothing about how it was built."
         elif self.bulk:
             text += " Most of the code arrived in one large commit."
+        days = sorted({day for entry in self.commits if (day := _date(entry)) is not None})
+        if self.complete_history and len(days) > 1:
+            text += f" The work was committed on {len(days)} days between {days[0]} and {days[-1]}."
         cited = (self.matched or self.possible or self.commits)[:2]
         return {"text": text.replace("All 1 commits carry", "The only commit carries")
                 .replace("None of the 1 commits carries", "The only commit does not carry"), "evidence": self.commit_evidence(cited)}

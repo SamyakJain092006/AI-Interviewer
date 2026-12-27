@@ -15,15 +15,17 @@ LANGUAGES = {".py": "Python", ".java": "Java", ".cs": "C#", ".js": "JavaScript",
              ".go": "Go", ".rs": "Rust", ".kt": "Kotlin", ".rb": "Ruby", ".c": "C", ".cc": "C++", ".cpp": "C++", ".cxx": "C++",
              ".sql": "SQL", ".html": "HTML", ".css": "CSS", ".sh": "Shell"}
 _REQUIREMENT_PATTERNS = (
-    (r"\b(?:testing|unit tests?|automated tests?)\b", r"\b(?:assert\w*|expect)\s*\(|^\s*assert\b"),
+    (r"\b(?:testing|unit tests?|automated tests?)\b",
+     r"\b(?:assert\w*|expect)!?\s*\(|^\s*assert\b|\bt\.(?:Error|Fatal)f?\(|(?-i:\b(?:CHECK|EXPECT|REQUIRE|ASSERT)(?:_[A-Z_]+)?\()"),
     (r"\b(?:REST|HTTP|Node\.js)\b", r"\b(?:do_GET|do_POST|createServer|send_response|HttpServer|http\.server)\b"),
     (r"\b(?:SQL|SQLite|PostgreSQL|relational database)\b", r"\b(?:SELECT.+FROM|CREATE\s+TABLE|sqlite3|psycopg)\b"),
     (r"\b(?:ETL|data quality|CSV)\b", r"\b(?:DictReader|DictWriter|read_csv|csv\.reader|csv\.writer)\b"),
     (r"\b(?:data structures?|storage)\b", r"\b(?:unordered_map|tombstones?|fsync|write_ahead|replay_wal|lru)\b"),
     (r"\b(?:object-oriented)\b", r"^\s*(?:public\s+)?class\s+\w+"),
     (r"\bRedis\b", r"\b(?:import\s+redis|from\s+redis|redis\.Redis)\b"),
-    (r"\bDocker\b", r"^\s*FROM\s+\S"),
+    (r"\b(?:HTML|CSS|responsive)\b", r"@media\b|\bdisplay:\s*(?:grid|flex)\b|\bgrid-template"),
 )
+_DOCKER = re.compile(r"\b(?:Docker|containers?)\b", re.I)
 # Topics that a confirmed answer about matching code also shows, whichever question it answered.
 _SHOWN_BY = _REQUIREMENT_PATTERNS + (
     (r"\b(?:REST|HTTP|web APIs?|APIs?|Node\.js|back-?end)\b",
@@ -40,6 +42,9 @@ _SHOWN_BY = _REQUIREMENT_PATTERNS + (
     (r"\b(?:machine learning|deep learning|neural networks?)\b", r"\b(?:_?backward|grad\w*|loss|tensor|torch|sklearn|neurons?|epochs?)\b"),
     (r"\b(?:data quality|validation|data cleaning)\b", r"\b(?:ValueError|validat\w+|isNaN|InvalidOperation|duplicates?|skipped|bad line)\b"),
     (r"\b(?:storage|databases? internals)\b", r"\b(?:wal|append_set|fsync|compact\w*|crc\w*|journal)\b"),
+    (r"\bHTTP\b", r"\b(?:headers?|preflight|statusCode|setHeader|req\.method|request\.method|Access-Control\S*)\b"),
+    (r"\bJSON\b", r"\b(?:json\w*|JsonReader|JsonWriter|toJson|fromJson|serializ\w+)\b"),
+    (r"\b(?:Linux|Unix|POSIX|command line)\b", r"\b(?:ioctl|termios|tcsetattr|fork|execv\w*|sigaction|epoll|isatty|TIOCGWINSZ)\b"),
     (r"\b(?:HTML|CSS|DOM|front-?end)\b", r"\b(?:document\.|addEventListener|querySelector|createElement|classList)"),
 )
 _PYTHON_CONSTRUCTS = (
@@ -97,14 +102,28 @@ def _contains(text, word):
     return re.search(rf"(?<![\w+]){re.escape(word)}(?![A-Za-z_+#])", text, re.I) is not None
 
 
+def _is_dockerfile(path):
+    # By name: in other files a line that starts with FROM can be SQL or a Python import.
+    name = PurePosixPath(path).name.casefold()
+    return name.startswith("dockerfile") or name.endswith(".dockerfile")
+
+
 def demonstrates(requirement, path, code):
     """Does this code show the requirement, so that explaining the code counts for it?"""
     heading = requirement.partition(":")[0]
     language = LANGUAGES.get(PurePosixPath(path).suffix.casefold())
     if language and _contains(heading, language):
         return True
-    lines = "\n".join(line for line in code.split("\n") if not line.lstrip(" +-").startswith(("#", "//", "*", "/*")))
-    return any(re.search(topic, heading, re.I) and re.search(marker, lines, re.I | re.M) for topic, marker in _SHOWN_BY)
+    if _is_dockerfile(path):
+        return _DOCKER.search(heading) is not None
+    return _shown_lines(heading, code) > 0
+
+
+def _shown_lines(heading, code):
+    """How many lines of code carry a marker of the requirement's topic."""
+    markers = [marker for topic, marker in _SHOWN_BY if re.search(topic, heading, re.I)]
+    return sum(any(re.search(marker, line, re.I) for marker in markers) for line in code.split("\n")
+               if not line.lstrip(" +-").startswith(("#", "//", "*", "/*")))
 
 
 def _excerpt(source, first, last):
@@ -122,20 +141,30 @@ def requirement_links(priorities, sources, *, avoid=frozenset(), wrote=lambda ex
     linked = {}
     for requirement in priorities:
         heading = requirement.partition(":")[0]
+        dockerfile = next((source for source in sources if _is_dockerfile(source.path) and any(source.lines)), None)
+        if _DOCKER.search(heading) and dockerfile is not None:
+            if not avoid:
+                linked[requirement] = _excerpt(dockerfile, 1, min(40, len(dockerfile.lines)))
+            continue
         patterns = [marker for topic, marker in _REQUIREMENT_PATTERNS if re.search(topic, heading, re.I)]
         # Domain markers carry more information than a source suffix. Testing is best shown by the tests.
         ordered = sources
-        if re.search(_REQUIREMENT_PATTERNS[0][0], heading, re.I):
+        testing = re.search(_REQUIREMENT_PATTERNS[0][0], heading, re.I) is not None
+        if testing:
             ordered = sorted(sources, key=lambda source: "test" not in source.path.casefold())
         named = []
         for source in ordered:
-            if not is_code(source.path) and PurePosixPath(source.path).name.casefold() != "dockerfile":
+            if not is_code(source.path):
                 continue
             marked = [number for number, text in enumerate(source.lines, 1)
                       if not text.lstrip().startswith(("#", "//", "*"))
                       and any(re.search(pattern, text, re.I) for pattern in patterns)]
             # A marker inside a function can be asked about by name. An import line cannot.
             inside = [function for line in marked[:40] if (function := enclosing_function(source, line))]
+            if testing and not inside and "test" in source.path.casefold():
+                # A project with its own small test runner uses no known assertion. The names of the functions tell.
+                inside = [function for number, line in enumerate(source.lines, 1) if re.search(r"\btest\w*\s*\(", line)
+                          and (function := enclosing_function(source, number + 2)) and function.name.casefold().startswith("test")]
             free = [function for function in inside if (source.path, function.excerpt.first) not in avoid]
             named += [function.excerpt for function in free]
             if marked and requirement not in linked and not avoid:
@@ -170,6 +199,13 @@ def requirement_links(priorities, sources, *, avoid=frozenset(), wrote=lambda ex
 
         function = min((function for source in available for function in function_pool(source, min_lines=1)
                         if (source.path, function.excerpt.first) not in avoid), key=rank, default=None)
+        if function is None and not available:
+            # The topics that credit an answer also find the code to ask about. One matching line can be a coincidence.
+            shown = {function: _shown_lines(heading, function.excerpt.text) for source in sources if not peripheral(source.path)[0]
+                     for function in function_pool(source) if (source.path, function.excerpt.first) not in avoid}
+            enough = 2 if sum(shown.values()) < 4 else 1
+            function = min((function for function, lines in shown.items() if lines >= enough),
+                           key=lambda function: (*rank(function)[:3], -shown[function], *rank(function)[3:]), default=None)
         if function is not None:
             linked[requirement] = function.excerpt
         elif available and not avoid:
@@ -219,6 +255,18 @@ class DesignChoice:
                 "early return": f"\"{self.found}\""}.get(self.construct, article + self.construct)
         return (f"{place} {ask.format(name=self.name, found=self.found, construct=self.construct)}",
                 f"{place} what does {used} do inside {self.name}?")
+
+    def statement(self):
+        """The decision in one sentence, for the brief."""
+        did = {"exception handling": "handles an error itself instead of passing it on", "explicit error": "raises an error of its own",
+               "early return": f"can {self.found} instead of stopping with an error",
+               "fsync": "forces its data to disk with fsync", "synchronized": "is synchronized", "std::lock_guard": "takes a lock",
+               "with open": "opens a file in a with block"}.get(self.construct, f"uses {self._article()}{self.construct}")
+        return f"A design decision to ask about: {self.name} in {self.excerpt.source.path} {did}."
+
+    def _article(self):
+        return {"ArrayList": "an ", "JOIN": "a "}.get(self.construct, "a " if self.construct in {
+            "dict", "dictionary", "hash map", "map", "set", "LinkedList", "vector", "deque"} else "")
 
     def explains(self, quote):
         return bool(_REASON.search(quote) and any(_contains(quote, alias) for alias in self.aliases))

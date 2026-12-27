@@ -87,6 +87,14 @@ class ClaimGap:
     def contradicted(self):
         return self.kind in {"planned", "absent"} or (self.kind == "team" and self.whole)
 
+    def headline(self):
+        """A few words for the summary of the brief. The full sentence and its evidence are in the statements."""
+        topics = _join(self.topics)
+        place = self.excerpt.source.path if self.excerpt is not None else "the repository"
+        return {"planned": f"{place} lists {topics} as not done", "absent": f"no trace of {topics}", "open": f"nothing supplied shows {topics}",
+                "credit": f"{place} names {topics} as {'the copyright holder' if _PROSE.search(place) else 'its author'}", "team": "teammates committed most of a claimed part",
+                "figure": f"nothing supplied shows the figure \"{topics}\""}[self.kind]
+
     def questions(self, project):
         topics = _join(self.topics)
         if self.kind == "credit":

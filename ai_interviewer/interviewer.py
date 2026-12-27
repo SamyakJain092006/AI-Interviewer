@@ -18,11 +18,11 @@ if not __package__:
 
 from ai_interviewer.general_questions import (enclosing_function, function_pool, select_functions,
                                               weak_name)
-from ai_interviewer.assessment import (adaptation_questions, claim_terms_grounded, demonstrates, design_choice,
+from ai_interviewer.assessment import (DesignChoice, adaptation_questions, claim_terms_grounded, demonstrates, design_choice,
                                        requirement_links)
 from ai_interviewer.injection import split_answer
 from ai_interviewer.claim_gaps import ClaimGap, candidate_names, claim_shares, claimed_parts_are_own, find_gaps, test_counts, whole_claim
-from ai_interviewer.ownership import MAJORITY, CommitHunk, explicit_admission
+from ai_interviewer.ownership import MAJORITY, CommitHunk, explicit_admission, is_code
 from ai_interviewer.preparation import prepare, requirements, timeline
 from ai_interviewer.repository import GitReadError, open_snapshot
 from ai_interviewer.retrieval import SourceExcerpt
@@ -486,16 +486,52 @@ class Interviewer:
         plan_keys = dict.fromkeys(key for key in (self.opening, *self.schedule) if key is not None)
         plan = [{"area": self.areas[key], "focus": self.questions[key]} for key in list(plan_keys)[:QUESTION_LIMIT]]
         self._check_claims()
-        matched = sum(project["repo"] is not None for project in self.projects)
-        summary = f"The résumé lists {len(self.projects)} project{'s' * (len(self.projects) != 1)}, {matched} with a repository. "
-        summary += " ".join(f"{project['name']}: build {project.get('build_status', 'unknown')}, run "
-                            f"{project.get('run_status', 'unknown').replace('_', ' ')}."
-                            for project in self.projects if project["repo"])
+        self._describe_decisions()
+        return {"summary": self._summary(), "projects": self.projects, "plan": plan}
+
+    def _summary(self):
+        """What the interviewer should know first. Each point is repeated with its evidence in the statements."""
+        matched = [project for project in self.projects if project["repo"] is not None]
+        parts = [f"The résumé lists {len(self.projects)} project{'s' * (len(self.projects) != 1)}, {len(matched)} with a repository."]
+        if len(matched) > 1:
+            parts.append(f"Closest to the role: {matched[0]['name']}.")
+        checks = []
+        for project in self.preparation.projects:
+            name, details = project.brief["name"], project.ownership
+            points = [gap.headline() for gap in getattr(self, "gaps", {}).get(name, ())]
+            if project.repository is None:
+                points.append("no repository to check it against")
+            if project.brief.get("build_status") == "failure" or project.brief.get("run_status") == "failure":
+                points.append("the build or the run failed")
+            if details is not None and details.commits and details.identity_known and not details.matched:
+                points.append("no commit carries the candidate's full name")
+            if details is not None and details.bulk:
+                points.append("most of the code arrived in one commit")
+            if points:
+                checks.append(f"{name}: {'; '.join(points[:3])}.")
+        if checks:
+            parts.append("Check first. " + " ".join(checks))
+        elif matched:
+            parts.append("The builds succeeded and nothing in the repositories speaks against the résumé."
+                         if all(project.get("build_status") == "success" for project in matched)
+                         else "Nothing in the repositories speaks against the résumé.")
         counts = Counter(claim["status"] for project in self.projects for claim in project.get("claims", ()))
-        summary += (f" Of {sum(counts.values())} résumé claims, {counts['verified']} are verified, "
-                    f"{counts['contradicted']} contradicted and {counts['unverifiable']} need the interview.")
-        summary = " ".join(summary.split())
-        return {"summary": summary, "projects": self.projects, "plan": plan}
+        parts.append(f"Résumé claims: {counts['verified']} verified, {counts['contradicted']} contradicted, "
+                     f"{counts['unverifiable']} left for the interview.")
+        return " ".join(" ".join(parts).split())
+
+    def _describe_decisions(self):
+        """Add the key decisions the questions build on to the brief."""
+        for project in self.preparation.projects:
+            for _, detail in [(key, detail) for key, (name, detail) in self.assessment_probes.items()
+                              if name == project.brief["name"] and not key.endswith(":follow")]:
+                if isinstance(detail, DesignChoice) and is_code(detail.excerpt.source.path):
+                    project.brief["statements"].append({"text": detail.statement(), "evidence": [detail.excerpt.evidence()]})
+            hunk = project.ownership.hunk if project.ownership is not None else None
+            if hunk is not None:
+                project.brief["statements"].append({
+                    "text": f"The change by the candidate with the most to explain: commit {hunk.commit[:8]}"
+                            f"{f' of {hunk.date}' if hunk.date else ''} in {hunk.path}.", "evidence": [hunk.evidence()]})
 
     def _add_probe(self, area, project, source, texts, label, detail=None):
         index = len(self.assessment_probes)
@@ -601,7 +637,11 @@ class Interviewer:
                 asks = f'The role asks for "{_short_requirement(requirement)}".'
                 path = f"{details.repo}/{excerpt.source.path}"
                 function = enclosing_function(excerpt.source, excerpt.first)
-                if function is not None and (function.excerpt.first, function.excerpt.last) == (excerpt.first, excerpt.last):
+                if excerpt.source.path.casefold().endswith("dockerfile"):
+                    label = "Dockerfile"
+                    texts = (f"{asks} In {path}, what does each step do, and why are the steps in this order?",
+                             f"{asks} In {path}, which steps run again when only the source code changes, and why?")
+                elif function is not None and (function.excerpt.first, function.excerpt.last) == (excerpt.first, excerpt.last):
                     label = function.name
                     texts = (f"{asks} In {path}, how does {label} work, step by step?",
                              f"{asks} In {path}, what does {label} produce or change, and when?")
@@ -1490,7 +1530,7 @@ class Interviewer:
             skills = [f"{label.replace('_', ' ')} {level}" for label, level in zip(skill_order, skill_levels) if level]
             if skills:
                 parts.append(f"skill levels: {', '.join(skills)}")
-            reason = "; ".join(parts) + f". Score {total}."
+            reason = "; ".join(parts) + f". Score {float(total):.2f} of 2."
             if verdict == "Inconclusive" and len(reports) > 1:
                 others = [other for candidate, other in keys.items() if candidate != name]
                 best, worst = (1 + sum(other < placed(entry, option)[0] for other in others) for option in ("Author", "Not Author"))

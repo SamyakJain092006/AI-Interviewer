@@ -29,7 +29,8 @@ def open_session(candidate, worker=Asks()):
     from ai_interviewer.interviewer import Interviewer
     from harness import run
     session = Interviewer(worker)
-    folder = Path(tempfile.mkdtemp())
+    scratch = tempfile.TemporaryDirectory()
+    session.scratch, folder = scratch, Path(scratch.name)   # removed together with the session
     (folder / "script.json").write_text('{"notes_after_each_turn": false, "turns": []}')
     with contextlib.redirect_stdout(io.StringIO()):
         result = run(session, candidate=str(candidate), script=str(folder / "script.json"), out_dir=str(folder / "out"),
