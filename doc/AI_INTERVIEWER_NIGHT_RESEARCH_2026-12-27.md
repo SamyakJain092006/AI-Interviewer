@@ -160,3 +160,20 @@ The fairness test had a fault too: it left the old name in committed files, so a
 Limits: a namesake in the same repository would be merged with the candidate. A nickname with no shared word (Bob for Robert) is not recognised and is reported as a different name with "ask about it".
 
 go-cache is now flagged as well ("Patrick Mylund Nielsen and the go-cache contributors"). That makes 9 of the 11 borrowed test projects. Gson and Moshi name a company or nobody. This pattern was added after seeing the miss, so it is not evidence for unseen projects.
+
+## 10. Which function to ask about first
+
+Found by printing all questions for the seven unseen candidates. walkdir opened with a Windows-only `get_reparse_tag`, Flask with `test_client`, p-queue with `clear`. The reason shown to the interviewer says "a central part", which was not true. Functions were ranked only by the number of words they share with the résumé and the job description.
+
+| Source | What it reports | What it means for this project |
+|---|---|---|
+| [Prioritizing documentation effort: can we do better?](https://arxiv.org/abs/2006.10892) (2020; abstract read) | PageRank over module dependencies, without training, found important modules better than a trained neural network. The authors recommend it as the simple baseline. | Alternative to test: PageRank over the functions that call each other. |
+| [Semantic Code Graph](https://arxiv.org/abs/2310.02128) (2023; abstract read) | Compares code graphs for understanding a project, on 11 Java and Scala projects. | Same idea, heavier tools. We need seven languages without a build, so calls are found by name. |
+| [Let's Ask Students About Their Programs, Automatically](https://arxiv.org/abs/2103.11138) (2021) | Proposes questions generated from a student's own program. | Our question type. It does not say which part of a larger project to choose. |
+
+Experiment 3, rule fixed before the result:
+
+- Baseline: shared words. Alternatives: PageRank on calls; both together.
+- Two signals that neither method uses: how many commits shaped the function (percentile inside its project, from `git blame`), and whether the README or other documentation names it.
+- Data: the 25 projects of the 13 candidates. No answer labels are involved, so the sealed set stays sealed.
+- Adopt an alternative if the first pick gains at least 10 percentile points on commits and is named in the documentation at least as often. Otherwise keep the baseline.

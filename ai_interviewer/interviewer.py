@@ -536,9 +536,11 @@ class Interviewer:
         details, name = project.ownership, project.brief["name"]
         if details is None or not details.commits:
             return None
-        witness = CommitHunk(details.repo, details.commits[0].commit, "", "", ())
+        witness = CommitHunk(details.repo, (details.possible or details.commits)[0].commit, "", "", ())
+        account = " ".join(details.possible[0].author_name.split())[:60] if details.possible else ""
         return self._add_probe("ownership", name, witness, (
-            f"What was your personal contribution to {name}?",
+            f"{len(details.possible)} of the {len(details.commits)} commits in {name} are by \"{account}\". Is that your account, "
+            "and what did you build in those commits?" if account else f"What was your personal contribution to {name}?",
             f"For {name}, can you clarify whether you contributed any code or other work?"
         ), name, "attribution")
 
@@ -576,7 +578,8 @@ class Interviewer:
             if details.hunk:
                 hunk = details.hunk
                 ownership.append(add("ownership", name, hunk, hunk.questions(), hunk.path, "hunk"))
-            else:
+            elif gap is None or gap.kind != "credit" or gap.excerpt is None or not gaps or self.assessment_probes.get(gaps[-1], (None,))[0] != name:
+                # The question about another named author already asks what the candidate wrote.
                 ownership.append(self._add_attribution(project))
             selected = [function for function in functions if function.excerpt.source.repo == details.repo]
             choice = design_choice(project, selected)
@@ -682,10 +685,10 @@ class Interviewer:
             if isinstance(detail, ClaimGap):
                 return detail.reason(project)
             return (f"Ownership of {project} is untested, and the current code no longer shows the earlier version."
-                    if detail == "hunk" else f"No commit in {project} can be tied to the candidate, so this asks them directly.")
+                    if detail == "hunk" else f"No commit in {project} carries the candidate's full name or e-mail, so this asks them directly.")
         opening = "Opens with" if last is None else "Moves on to"
         return f"{opening} {label}: " + {
-            "understanding": f"can the candidate explain how a central part of {project} works?",
+            "understanding": f"can the candidate explain a part of {project} that fits the résumé and the role?",
             "design_reasoning": f"can the candidate say why {project} is built this way?",
             "job_fit": f"does {project} show this requirement of the role?"}[area]
 

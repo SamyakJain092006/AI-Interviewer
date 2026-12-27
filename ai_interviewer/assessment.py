@@ -51,15 +51,37 @@ _CONSTRUCTS = (
     (r"\b(?:new\s+Map|Map\.of|map\[)\b", "map", ("map",)),
     (r"\b(?:new\s+Set|HashSet|std::(?:unordered_)?set)\b", "set", ("set", "HashSet")),
     (r"\b(?:ArrayList|LinkedList|vector|deque)\b", None, ()),
-    (r"\b(?:try\s*[:{]|except\s+\w+|catch\s*\()", "exception handling", ("exception", "try", "catch")),
+    (r"\bexcept\b[^\n]*:|\bcatch\s*[({]", "exception handling", ("exception", "error", "try", "catch", "catches")),
     (r"\b(?:raise\s+\w+|throw\s+new\s+\w+)", "explicit error", ("error", "exception", "raise", "throw")),
     (r"\b(?:sqlite3|http\.server|HttpServer|unittest|Redis|fsync)\b", None, ()),
     (r"\b(?:JOIN|ORDER BY|CREATE INDEX|FOREIGN KEY)\b", None, ()),
     (r"\bwith\s+open\s*\(", "with open", ("with open", "context manager")),
     (r"\b(?:synchronized|std::lock_guard)\b", None, ()),
     (r"\b(?:linear probing|open addressing|linked list|write-ahead log)\b", None, ()),
-    (r"\b(?:return\s+(?:false|None|null)|return\s+err\b)", "early return", ("return", "guard")),
+    (r"\breturn\s+(?:false|None|null|nil)\b", "early return", ("return", "returns", "guard")),
 )
+_PREDICATE = re.compile(r"(?:is|has|can|should)(?=[A-Z_])")
+# A question about a design choice names the choice and an alternative, so that there is a decision to explain.
+_CHOICE_QUESTIONS = {
+    "dict": "why does {name} use a dict rather than a list?",
+    "dictionary": "why does {name} use a dictionary here, and what would be harder without it?",
+    "hash map": "why does {name} use a hash map rather than a list?",
+    "map": "why does {name} use a map rather than a list?",
+    "set": "why does {name} use a set rather than a list?",
+    "exception handling": "why does {name} catch the error itself instead of letting it reach the caller?",
+    "explicit error": "why does {name} raise an error of its own instead of returning a default value?",
+    "early return": "why can {name} {found} instead of stopping with an error?",
+    "ArrayList": "why does {name} use an ArrayList rather than a plain array?",
+    "LinkedList": "why does {name} use a LinkedList rather than an ArrayList?",
+    "vector": "why does {name} use a vector rather than a fixed-size array?",
+    "deque": "why does {name} use a deque rather than a plain list?",
+    "JOIN": "why does {name} need a JOIN, and what would be missing without it?",
+    "ORDER BY": "why does {name} need ORDER BY, and what would change without it?",
+    "with open": "why does {name} open the file in a with block instead of closing it by hand?",
+    "fsync": "why does {name} call fsync, and what could go wrong without it?",
+    "synchronized": "why is {name} synchronized, and what could go wrong without that?",
+    "std::lock_guard": "why does {name} take a lock, and what could go wrong without it?",
+}
 _REASON = re.compile(r"\bbecause\b|\bso that\b|\btrade[- ]off\b|\binstead of\b", re.I)
 _TEST_TOTAL = re.compile(r"(?:(?:I\s+)?(?:wrote|added|has|includes|contains|covered by)\s+)?"
                          r"(\d{1,9})\s+(?:(?:Python|pytest|unittest|unit|automated)\s+)*tests?"
@@ -150,7 +172,7 @@ def requirement_links(priorities, sources, *, avoid=frozenset()):
 # New constraints for level 4, each tied to something the function really does. First match wins.
 _ADAPTATIONS = (
     (r"\b(?:SELECT\b.+\bFROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b", "this table grew to ten million rows"),
-    (r"\b(?:fsync|fwrite|fflush|writeFile\w*|appendFile\w*|os\.replace|json\.dump)\b|\bopen\([^)]*['\"][wa]b?['\"]|\.write\(",
+    (r"\b(?:fsync|fwrite|fflush|writeFile\w*|appendFile\w*|os\.replace|json\.dump)\b|\bopen\([^)]*['\"][wa]b?['\"]|\b(?:f|fp|fh|file|out|output|log|wal|writer)\.write(?:line|lines)?\(",
      "the power went out halfway through a write here"),
     (r"\b(?:synchronized|mutex|lock_guard|RLock|Lock|go\s+func|Thread)\b", "a hundred threads used this at the same moment"),
     (r"\b(?:do_[A-Z]+|HttpExchange|send_response|createServer|writeHead|req|request)\b",
@@ -178,42 +200,63 @@ class DesignChoice:
     construct: str
     aliases: tuple[str, ...]
     excerpt: SourceExcerpt
+    found: str = ""     # the matched code, one line
 
     def questions(self):
-        repo, path = self.excerpt.source.repo, self.excerpt.source.path
-        article = {"dict": "a ", "dictionary": "a ", "hash map": "a ", "map": "a ", "set": "a ",
-                   "early return": "an ", "explicit error": "an "}.get(self.construct, "")
-        used = {"explicit error": "error of its own"}.get(self.construct, self.construct)
-        return (f"In {repo}/{path}, why does {self.name} use {article}{used}?",
-                f"In {repo}/{path}, what does {article}{used} do inside {self.name}?")
+        place = f"In {self.excerpt.source.repo}/{self.excerpt.source.path},"
+        article = {"dict": "the ", "dictionary": "the ", "hash map": "the ", "map": "the ", "set": "the ",
+                   "early return": "that "}.get(self.construct, "")
+        ask = _CHOICE_QUESTIONS.get(self.construct, "why does {name} use {construct} rather than an alternative?")
+        used = {"explicit error": "that error", "exception handling": "the error handling",
+                "early return": f"\"{self.found}\""}.get(self.construct, article + self.construct)
+        return (f"{place} {ask.format(name=self.name, found=self.found, construct=self.construct)}",
+                f"{place} what does {used} do inside {self.name}?")
 
     def explains(self, quote):
         return bool(_REASON.search(quote) and any(_contains(quote, alias) for alias in self.aliases))
 
 
+def _construct(name, excerpt):
+    text = "\n".join(line for line in excerpt.text.split("\n") if not
+                     (name != "the documented design" and line.lstrip().startswith(("#", "//", "*"))))
+    python = excerpt.source.path.endswith(".py")
+    # `set(` and `dict(` build collections in Python only. Elsewhere they are ordinary function names.
+    for pattern, label, aliases in ((*_PYTHON_CONSTRUCTS, *_CONSTRUCTS) if python else _CONSTRUCTS):
+        match = re.search(pattern, text)
+        if match is not None and label == "early return" and python and re.search(r"\{\s*['\"][^'\"]+['\"]\s*:", text):
+            break
+        if match is not None:
+            construct = label or match.group()
+            return DesignChoice(name, construct, aliases or (construct,), excerpt, " ".join(match.group().split()))
+    if python and re.search(r"\{\s*['\"][^'\"]+['\"]\s*:", text):
+        return DesignChoice(name, "dictionary", ("dict", "dictionary"), excerpt)
+    return None
+
+
 def design_choice(project, functions):
-    candidates = [(function.name, function.excerpt) for function in functions]
-    documented = []
+    """A choice with something to discuss: in the functions already chosen, then anywhere in the project's own source.
+
+    A plain return value is asked about only when the project has nothing better, and the README comes last.
+    """
+    chosen = [(function.name, function.excerpt) for function in functions]
+    others, documented = [], []
     for source in project.repository.sources:
-        candidates.extend((function.name, function.excerpt) for function in function_pool(source, min_lines=1))
+        others.extend((function.name, function.excerpt) for function in function_pool(source, min_lines=1)
+                      if not weak_name(function.name))
         path = PurePosixPath(source.path)
         if path.stem.casefold() == "readme" and source.lines:
             documented.extend(("the documented design", _excerpt(source, n, min(n + 2, len(source.lines))))
                               for n in range(1, len(source.lines) + 1))
-    candidates.sort(key=lambda item: peripheral(item[1].source.path)[0])
-    for name, excerpt in candidates + documented:
-        text = "\n".join(line for line in excerpt.text.split("\n") if not
-                         (name != "the documented design" and line.lstrip().startswith(("#", "//", "*"))))
-        python = excerpt.source.path.endswith(".py")
-        # `set(` and `dict(` build collections in Python only. Elsewhere they are ordinary function names.
-        for pattern, label, aliases in ((*_PYTHON_CONSTRUCTS, *_CONSTRUCTS) if python else _CONSTRUCTS):
-            match = re.search(pattern, text)
-            if match is not None:
-                construct = label or match.group()
-                return DesignChoice(name, construct, aliases or (construct,), excerpt)
-        if excerpt.source.path.endswith(".py") and re.search(r"\{\s*['\"][^'\"]+['\"]\s*:", text):
-            return DesignChoice(name, "dictionary", ("dict", "dictionary"), excerpt)
-    return None
+    chosen.sort(key=lambda item: peripheral(item[1].source.path)[0])
+    others.sort(key=lambda item: peripheral(item[1].source.path)[0])
+    weak = None
+    for name, excerpt in chosen + others:
+        choice = _construct(name, excerpt)
+        if choice is not None and choice.construct != "early return":
+            return choice
+        if choice is not None and (weak is None or _PREDICATE.match(weak.name) and not _PREDICATE.match(name)):
+            weak = choice   # a yes-or-no function returns false by nature
+    return weak or next((choice for name, excerpt in documented if (choice := _construct(name, excerpt)) is not None), None)
 
 
 def _test_count(repository):
