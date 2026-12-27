@@ -109,11 +109,12 @@ CLAIM_THRESHOLD = 0.95
 # (least probability of yes to support, least probability of no before asking for a second opinion)
 THRESHOLDS = dict.fromkeys(("how", "case", "example", "what", "change", "why", "adapt", "next"), (0.40, 0.95))
 CONFIRM_THRESHOLD = 0.99   # and the second opinion must say no at least this clearly
-COVERS_THRESHOLD = 0.50    # provisional: being measured in ai-interviewer-lab v1
+COVERS_THRESHOLD = 0.50    # measured in ai-interviewer-lab v1
 # How the judge looks at an answer. "file": instructions for each kind of question, and the code with its path and signature.
 # "excerpt": the plain excerpt, with the general instructions for special cases. The two go wrong on different answers, so
-# with both the marks apply to the mean probability of yes.
-VIEWS = ("file",)
+# with both the marks apply to the mean probability of yes. "file" alone accepted too many wrong answers (lab run, section 18
+# of the night research note); whether both are better than "excerpt" is being measured in ai-interviewer-views v1.
+VIEWS = ("excerpt",)
 SECOND_VIEW_FROM = 0.02    # below this in the first view, the second one changed no decision on the tuning answers
 
 

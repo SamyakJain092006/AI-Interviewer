@@ -183,4 +183,5 @@ Samyak approved Part 1 for Mellum2.1-12B-A2.5B and Granite4.2-3B. Settings cards
 - 2026-12-27 22:08 IST: `ai-interviewer-try` v8 (private, no GPU) COMPLETE, exit 0 with rules only. For manual testing with a T4.
 - 2026-12-27: private dataset `ai-interviewer-test-cases-2` created (cases with bank-v7), so that the queued run keeps its own pinned file.
 - 2026-12-27 23:24 IST: `ai-interviewer-lab` v1 left the queue between 22:17 and 23:18 and is running. Fuzz test repeated on the final code: 156 interviews, 0 problems. `ai-interviewer-try` v9 pushed with the current code. Scoring tool for the lab run written and committed before its results.
-- 2026-12-28 00:40 IST: lab v1 complete and scored (night research, section 18). New inputs rejected, completeness check adopted. `ai-interviewer-views` (private, no internet) queued behind `ai-interviewer-speed` by `chain-views.sh`.
+- 2026-12-28 00:36 IST: lab v1 complete and scored (night research, section 18). New inputs rejected, completeness check adopted. `ai-interviewer-views` (private, no internet) queued behind `ai-interviewer-speed` by `chain-views.sh`.
+- 2026-12-28 00:38 IST: judge default set to the earlier inputs with the completeness check (0.40 / 0.50). 262 unit tests, integration and 52 random interviews pass. `ai-interviewer-try` v10 pushed (private, no GPU).
