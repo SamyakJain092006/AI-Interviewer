@@ -2,6 +2,8 @@ import atexit
 import os
 import subprocess
 import sys
+import threading
+from time import monotonic
 
 KIT = str(SRC / "vendor/starter-kit")
 if not os.environ.get("STARTER_KIT_DIR"):
@@ -18,7 +20,12 @@ class MyCopilot:
     JSON line, the same standard input/output protocol the harness itself defines.
     """
 
+    _closing = None
+
     def __init__(self):
+        if MyCopilot._closing is not None:
+            MyCopilot._closing.join()   # let an earlier interview give the GPU back first
+        started = monotonic()
         environment = dict(os.environ)
         environment["PYTHONPATH"] = str(SRC)
         environment["PYTHONUNBUFFERED"] = "1"
@@ -29,6 +36,8 @@ class MyCopilot:
             [str(PYTHON), "-m", "ai_interviewer.interviewer"], cwd=str(SRC), env=environment,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
         atexit.register(self.close)
+        self._call("ready")
+        print(f"Interviewer ready after {monotonic() - started:.0f} s", flush=True)
 
     def _call(self, method, **params):
         try:
@@ -49,11 +58,16 @@ class MyCopilot:
         if self._process.poll() is None:
             try:
                 self._process.stdin.close()
-                self._process.wait(timeout=5)
-            except (OSError, subprocess.TimeoutExpired):
+                self._process.wait(timeout=10)
+            except (OSError, ValueError, subprocess.TimeoutExpired):
                 self._process.kill()
                 self._process.wait()
         self._process.stdout.close()
+
+    def _close_later(self):
+        """Give the reply back at once and shut the model down behind it."""
+        MyCopilot._closing = threading.Thread(target=self.close)
+        MyCopilot._closing.start()
 
     def start(self, resume, repos, job_description, build_results, mode):
         return self._call("start", resume=resume, repos=repos, job_description=job_description,
@@ -73,12 +87,12 @@ class MyCopilot:
 
     def report(self):
         report = self._call("report")
-        self.close()
+        self._close_later()
         return report
 
     def rank(self, job_description, reports):
         ranking = self._call("rank", job_description=job_description, reports=reports)
-        self.close()
+        self._close_later()
         return ranking
 
 

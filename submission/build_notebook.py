@@ -34,7 +34,11 @@ configuration = "\n".join(
     line for line in "".join(cells[0]["source"]).splitlines()
     if not line.startswith(("FINALISTS", "CLAIM_MODEL", "OVERLAY", "CASES_B64", "RUNNER"))
 )
-set_cell(0, configuration + "\n\n" + "".join(cells[2]["source"]))
+guard = "".join(cells[2]["source"])
+# Keep the network guard's names alive while Python shuts down.
+assert guard.count("def audit(event, args):") == 1
+guard = guard.replace("def audit(event, args):", "def audit(event, args, _SOCKET_EVENTS=_SOCKET_EVENTS, socket=socket):")
+set_cell(0, configuration + "\n\n" + guard)
 set_cell(1, """# AI Interviewer
 Settings: GPU T4, Internet Off, the attached inputs at their pinned versions.
 

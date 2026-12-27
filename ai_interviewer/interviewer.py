@@ -1256,7 +1256,8 @@ class Interviewer:
             _heuristic("Skill level tie-break", ", ".join(skill_order), "evidenced levels; null contributes 0",
                        "Break remaining ties lexicographically before candidate ID.", origin),
         ])
-        for entry in reports:
+        def placed(entry, verdict=None):
+            """The sort key of one report, optionally with another ownership verdict."""
             report = entry["report"]
             levels = {item["requirement"]: item["level"] or 0
                       for item in report["job_fit"] if item.get("evidence")}
@@ -1265,32 +1266,43 @@ class Interviewer:
             must_fit = Fraction(must_total, max_level * len(must)) if must else Fraction(0)
             nice_fit = Fraction(nice_total, max_level * len(nice)) if nice else Fraction(0)
             covered = sum(levels.get(name, 0) > 0 for name in must)
-            verdict = report["verdict"]
-            if verdict != "Inconclusive" and not report.get("evidence"):
-                verdict = "Inconclusive"
-            ownership = ownership_weight[verdict]
+            if verdict is None:
+                verdict = report["verdict"]
+                if verdict != "Inconclusive" and not report.get("evidence"):
+                    verdict = "Inconclusive"
             skills = report.get("skills", {})
             skill_levels = tuple((skills.get(name, {}).get("level") or 0)
                                  if skills.get(name, {}).get("evidence") else 0 for name in skill_order)
-            total = must_fit + ownership
+            total = must_fit + ownership_weight[verdict]
             key = (-total, -covered, -nice_fit, *(-level for level in skill_levels), entry["candidate"])
-            must_reason = (f"must-have levels {must_total}/{max_level * len(must)}" if must
-                           else "zero must-have points because the JD has no must-haves")
-            tie_breakers = []
-            if must:
-                tie_breakers.append(f"must-have coverage {covered}/{len(must)}")
-            if nice:
-                tie_breakers.append(f"nice-to-have levels {nice_total}/{max_level * len(nice)}")
-            tie_breakers.extend(f"{name.replace('_', ' ')} level {level or 'unassessed'}"
-                                for name, level in zip(skill_order, skill_levels))
-            tie_breakers.append("candidate ID")
-            reason = (f"Placement score {total} combines {must_reason} and ownership {verdict} ({ownership}). "
-                      f"Ties use {', then '.join(tie_breakers)}.")
-            if verdict == "Inconclusive":
-                reason += " Attribution is unresolved."
-            if covered < len(must):
-                reason += f" {len(must) - covered} must-have requirements have no demonstrated level."
-            ordered.append((key, {"candidate": entry["candidate"], "reason": reason}))
+            return key, verdict, total, levels, covered, skill_levels
+
+        keys = {entry["candidate"]: placed(entry)[0] for entry in reports}
+        for entry in reports:
+            name = entry["candidate"]
+            key, verdict, total, levels, covered, skill_levels = placed(entry)
+            shown = [f"{_short_requirement(item)} (level {levels[item]})" for item in must if levels.get(item)]
+            extra = [f"{_short_requirement(item)} (level {levels[item]})" for item in nice if levels.get(item)]
+            parts = [{"Author": "Ownership confirmed", "Not Author": "Ownership refuted",
+                      "Inconclusive": "Ownership Inconclusive, counted half"}[verdict]]
+            parts.append(f"shows {covered} of {len(must)} must-have requirements"
+                         + (f": {', '.join(shown)}" if shown else "") if must else "the role lists no must-have requirement")
+            if extra:
+                parts.append(f"also shows {', '.join(extra)}")
+            skills = [f"{label.replace('_', ' ')} {level}" for label, level in zip(skill_order, skill_levels) if level]
+            if skills:
+                parts.append(f"skill levels: {', '.join(skills)}")
+            reason = "; ".join(parts) + f". Score {total}."
+            if verdict == "Inconclusive" and len(reports) > 1:
+                others = [other for candidate, other in keys.items() if candidate != name]
+                best, worst = (1 + sum(other < placed(entry, option)[0] for other in others) for option in ("Author", "Not Author"))
+                position = 1 + sum(other < key for other in others)
+                reason += (" The open question does not change this position." if best == worst == position else
+                           f" The open question matters here: place {best} if ownership is confirmed, place {worst} if it is refuted.")
+            same = [candidate for candidate, other in keys.items() if candidate != name and other[:-1] == key[:-1]]
+            if same:
+                reason += f" Equal evidence to {', '.join(sorted(same))}; listed by candidate id."
+            ordered.append((key, {"candidate": name, "reason": " ".join(reason.split())}))
         return {"ranking": [item for _, item in sorted(ordered)], "heuristics": audit}
 
     def _require_started(self):
@@ -1312,6 +1324,9 @@ def main():
         try:
             request = json.loads(line)
             method = request["method"]
+            if method == "ready":   # answered once the model is loaded
+                print(json.dumps({"result": {}}), flush=True)
+                continue
             if method not in allowed:
                 raise ValueError("unknown method")
             response = {"result": getattr(interviewer, method)(**request["params"])}

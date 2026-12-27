@@ -63,14 +63,16 @@ def evaluate(name, **settings):
     began, screen = monotonic(), io.StringIO()
     try:
         with contextlib.redirect_stdout(screen):
-            result = run(MyCopilot())
+            system = MyCopilot()
+            loaded = monotonic() - began
+            result = run(system)
     finally:
         stop.set()
         watcher.join()
         for key in HARNESS_NAMES:
             os.environ.pop(key, None)
     row = {"exit": result.exit_code, "valid": result.valid, "problems": result.problems, "warnings": result.warnings,
-           "wall_seconds": round(monotonic() - began, 2), **{key: round(value, 2) for key, value in seen.items()}}
+           "wall_seconds": round(monotonic() - began, 2), "load_seconds": round(loaded, 2), **{key: round(value, 2) for key, value in seen.items()}}
     latency = Path(result.out_dir) / "latency.json" if result.out_dir else None
     if latency and latency.is_file():
         row["latency"] = json.loads(latency.read_text())
@@ -163,6 +165,7 @@ def interviews(name, bank, candidates, arm="hybrid", design="notes"):
 
 # Most important first, so that an early end still leaves the results that decide the next step.
 part("tuning set", lambda: script("probe_judges.py", TESTS / "bank.json", RESULTS / "probe-tuning.jsonl", "reference,answer,whole", "-"))
+part("adapt notes", lambda: script("probe_adapt.py", TESTS / "bank.json", RESULTS / "probe-adapt.jsonl", "-", 100))
 part("claims", lambda: [script("probe_extra.py", "claims", TESTS / f"claims-{name}.json", folder, RESULTS / f"claims-{name}.jsonl", "-")
                         for name, folder in (("samples", kit / "candidates"), ("unseen", UNSEEN))])
 part("styles", lambda: script("probe_extra.py", "styles", TESTS / "styles.json", RESULTS / "styles.jsonl", "-"))
