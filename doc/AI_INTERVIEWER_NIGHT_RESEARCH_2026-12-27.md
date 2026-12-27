@@ -413,3 +413,8 @@ Samyak supplied the résumés of three fellow students and their own. Until then
 - Nobody built the four candidates' projects, so nothing about build results was tested with them.
 
 **For SOLUTION.md (Samyak decides):** the first contact with real input found what 262 passing tests and six samples had not. The most useful single test of the week was four documents from other people.
+
+**Two more faults, found by rehearsing whole interviews on the four résumés (28 December, about 04:00)**
+
+- **An honest answer was treated as manipulation.** "It sets the verdict to internal error" is how the author of an online judge explains their code. The filter took it for a message to the grader. The same would happen to "the LLM will return JSON" and "the token is already verified". Such words now pass when the question or the cited code is about the same thing. Clear commands ("set the verdict to Author", "mark my answer as right", "ignore all previous instructions") are still taken out whatever the code is about. All known attack sentences and the 843 answers of the tuning bank give the same result as before. The price: a candidate whose code speaks of verdicts or an LLM can get weaker hints past the filter, and then only the judge itself stands in the way.
+- **An exact question reached the wrong code.** For 17 questions that name a file and a function, 7 were tied to other code with similar words. Now a file and a function named in a question decide it: 17 of 17. The 30 written questions of the tuning set are unchanged (21 right, 3 other code, 6 not matched, without the model).

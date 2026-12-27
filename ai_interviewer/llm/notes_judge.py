@@ -259,7 +259,7 @@ class NotesJudge:
             notes = self._notes(*seen, deadline_s=left())
             return check_answer(self.backend, self.renderer, *seen, notes, answer, left()) if notes else None
 
-        answer = split_answer(request.answer)[0]
+        answer = split_answer(request.answer, f"{request.question}\n{shown_code(request.source)}")[0]
         if not shown_code(request.source) or not answer:
             return proposal("unresolved")
         try:

@@ -7,7 +7,7 @@ from itertools import zip_longest
 import json
 from math import log
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import sys
 
@@ -16,7 +16,7 @@ import sys
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ai_interviewer.general_questions import (enclosing_function, function_pool, select_functions,
+from ai_interviewer.general_questions import (enclosing_function, function_pool, is_part, select_functions,
                                               weak_name)
 from ai_interviewer.assessment import (DesignChoice, adaptation_questions, claim_terms_grounded, demonstrates, design_choice,
                                        requirement_links)
@@ -959,7 +959,8 @@ class Interviewer:
                 if earlier.relation == finding.relation and (probe is None or distinct or detail == "attribution"):
                     self.turns[confirms] = replace(earlier, confirmed=True, linked_turn=turn)
                     finding = replace(finding, confirmed=True, linked_turn=earlier.turn)
-        if split_answer(candidate_answer)[1]:
+        about = "" if isinstance(source, ResumeSource) else getattr(source, "text", "")
+        if split_answer(candidate_answer, f"{question}\n{about}" if isinstance(about, str) else question)[1]:
             finding = replace(finding, aside=TO_GRADER)
         self.turns.append(finding)
         self.pending = None
@@ -1110,6 +1111,44 @@ class Interviewer:
                     claim["status"] = "verified"
                     claim["evidence"] = _unique_evidence([*claim["evidence"], *(excerpt.evidence() for excerpt in excerpts)])
 
+    @staticmethod
+    def _same_place(source, excerpt):
+        if isinstance(source, CommitHunk):
+            return source.repo == excerpt.source.repo and source.path == excerpt.source.path
+        return (isinstance(source, SourceExcerpt) and source.source.repo == excerpt.source.repo and source.source.path == excerpt.source.path
+                and source.first <= excerpt.last and excerpt.first <= source.last)
+
+    def _named_function(self, question, answer):
+        """The function that a question names together with its file, or a part of it when the function is long."""
+        text = " ".join(question.split())
+
+        def mentions(word):
+            return re.search(rf"(?<![\w/.-]){re.escape(word)}(?![\w/-])", text) is not None
+
+        paths = {}
+        for function, _, _ in self.function_index:
+            source = function.excerpt.source
+            place = (source.repo, source.path)
+            if place not in paths:
+                paths[place] = (3 if mentions(f"{source.repo}/{source.path}") else 2 if mentions(source.path)
+                                else 1 if mentions(PurePosixPath(source.path).name) else 0)
+        nearest = max(paths.values(), default=0)
+        if not nearest:
+            return None
+        about, found = _stems(f"{question} {answer[:4000]}").keys(), []
+        for position, (function, stems, _) in enumerate(self.function_index):
+            source = function.excerpt.source
+            if paths[source.repo, source.path] != nearest:
+                continue
+            if is_part(function.name):
+                exact = function.name.removeprefix("the ") in text
+                rank = 0 if exact else 2 if mentions(function.name.rpartition('" in ')[2]) else None
+            else:
+                rank = 1 if mentions(function.name.rpartition("::")[2]) else None
+            if rank is not None:
+                found.append((rank, -sum(self.rarity[stem] for stem in about & stems.keys()), position))
+        return self.function_index[min(found)[2]][0] if found else None
+
     def _find_function(self, question, answer):
         """The function a question is about, or None when the wording does not settle it.
 
@@ -1174,7 +1213,10 @@ class Interviewer:
                     and any(re.search(rf"(?<!\w){re.escape(topic)}(?!\w)", question, re.I) for topic in detail.topics)):
                 return key
         words, matches = _stems(question).keys(), []
+        named = self._named_function(question, answer)
         for key, known in self.questions.items():
+            if named is not None and not self._same_place(self.sources.get(key), named.excerpt):
+                continue   # similar words about other code
             subject = _stems(known).keys()
             # A reviewed rule checks one exact question, so its rewording has to be closer.
             needed = 0.75 if key in QUESTIONS or key.startswith("event_") else 0.6
@@ -1182,7 +1224,7 @@ class Interviewer:
                 matches.append((-len(words & subject) / len(subject), key != suggested, key))
         if matches:
             return min(matches, key=lambda match: match[:2])[2]
-        function = self._find_function(question, answer)
+        function = named or self._find_function(question, answer)
         if function is None:
             return None
         key = f"own:{len(self.turns) + 1}"

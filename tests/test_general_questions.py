@@ -114,6 +114,36 @@ class GeneralQuestionTests(unittest.TestCase):
             self.assertLessEqual(len(function.excerpt.text.splitlines()), 80)
             self.assertIn(f'what does the loop "{header}" in parse do', function.questions()[0])
 
+    def test_a_question_that_names_file_and_function_reaches_exactly_that_code(self):
+        def body(word):
+            return f"    if not {word}:\n        return None\n    total = len({word})\n    total = total * 2\n    kept = [total, {word}]\n    return kept\n"
+
+        filler = "".join(f"    step({number})\n" for number in range(90))
+        loop = "    for row in rows:\n" + "".join(f"        total = add(total, row, {number})\n" for number in range(8))
+        files = {"a/read.py": f"def load(rows):\n{body('rows')}\ndef save(rows):\n{body('rows')}", "b/read.py": f"def load(items):\n{body('items')}",
+                 "c/long.py": f"def run(rows):\n{filler}{loop}    total = 0\n{loop}    return total\n"}
+        session = self.start(project("tool", files, claim="load rows"))
+        for question, path, text in (("In b/read.py, what does load return for an empty list?", "b/read.py", "len(items)"),
+                                     ("In a/read.py, how does save handle an empty list of rows?", "a/read.py", "len(rows)"),
+                                     ('In c/long.py, what does the second loop "for row in rows" in run do?', "c/long.py", "for row in rows"),
+                                     ("How does run in long.py add up the rows?", "c/long.py", "for row in rows")):
+            session.asked(question)
+            source = session.sources[session.pending[1]]
+            self.assertEqual(source.source.path, path, question)
+            self.assertIn(text, source.text)
+            if "second" in question:
+                self.assertGreater(source.first, 100)
+            if "save" in question:
+                self.assertGreater(source.first, 8)
+            session.record("It does some work there.")
+
+    def test_a_loop_that_stands_twice_gets_a_number(self):
+        filler = "".join(f"    step({number})\n" for number in range(90))
+        loop = "    for row in rows:\n" + "".join(f"        total = add(total, row, {number})\n" for number in range(8))
+        text = f"def run(rows):\n{filler}{loop}    total = 0\n{loop}    return total\n"
+        self.assertEqual([function.name for function in function_pool(SourceFile("tool", "0" * 40, "a.py", text))],
+                         ['the first loop "for row in rows" in run', 'the second loop "for row in rows" in run'])
+
     def test_unit_tests_inside_rust_files_are_skipped(self):
         body = "".join(f"    let a{number} = {number};\n" for number in range(7))
         text = f"fn total() {{\n{body}}}\n\n#[cfg(test)]\nmod tests {{\n    #[test]\n    fn adds_up() {{\n{body}    }}\n}}\n"

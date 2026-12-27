@@ -141,7 +141,17 @@ def _outermost(parts):
     for part in fitting:
         if not chosen or part[1] > chosen[-1][2]:
             chosen.append(part)
-    return chosen[:MAX_PARTS]
+    # The same header can stand twice in one function.
+    order, names = {}, [part[0] for part in chosen]
+    named = []
+    for name, *place in chosen:
+        order[name] = order.get(name, 0) + 1
+        if names.count(name) > 1:
+            if order[name] > 3:
+                continue
+            name = f"the {('first', 'second', 'third')[order[name] - 1]} {name.removeprefix('the ')}"
+        named.append((name, *place))
+    return named[:MAX_PARTS]
 
 
 def _python_parts(source, lines, function):
