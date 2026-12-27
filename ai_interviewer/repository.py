@@ -1,6 +1,5 @@
 """Bounded, read-only access to a repository's pinned main commit."""
 
-from collections import Counter
 from dataclasses import dataclass, replace
 import math
 import os
@@ -335,10 +334,6 @@ class Snapshot:
         if len(lines) != len(source.lines):
             raise GitReadError("incomplete_blame")
         return lines
-
-    def blame_counts(self, source: SourceFile, *, timeout: float) -> dict[str, int]:
-        """Count surviving lines by object ID."""
-        return dict(Counter(self.blame_lines(source, timeout=timeout).values()))
 
     def read_diff(self, commit: str, paths: tuple[str, ...], *, include_empty: bool = False) -> DiffExcerpt | None:
         if (not paths or not all(_valid_source_path(path) for path in paths)

@@ -227,6 +227,16 @@ The problem statement gives 10 of 80 system points for lower memory and faster r
 
 Changes: the setup cell passes on what it checked (place, size, time, inode, SHA-256) and an interview hashes the model only when one of them differs; `use_mmap` is off; the ranking starts without the model.
 
+Preparation without the model, measured on the development computer with the profiler on, for the candidate with the two largest repositories (Flask and Gson):
+
+| Version | `start` |
+|---|---:|
+| Before | 22.3 s |
+| Each file parsed once instead of 2,496 times | 9.3 s |
+| `git blame` for four files at a time | 5.5 s |
+
+A small candidate takes 0.8 s. All 175 questions for the unseen candidates are the same as before.
+
 Experiment 4 (`tests/realistic/probe_speed.py`), rules fixed before the run:
 
 - Settings: mapped (as before), plain (no mapping), flash (plain with flash attention), flash512 (flash with a larger physical batch).

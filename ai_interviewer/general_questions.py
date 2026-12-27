@@ -3,6 +3,7 @@
 import ast
 from bisect import bisect_right
 from dataclasses import dataclass
+from functools import lru_cache
 from itertools import zip_longest
 from pathlib import PurePosixPath
 import re
@@ -197,13 +198,19 @@ def _braced_bodies(source, suffix, min_lines):
             yield name, first, last, condition
 
 
+@lru_cache(maxsize=4096)
+def _bodies(source, min_lines):
+    """(name, first, last, condition) of each function in a file. Parsed once, because many questions look here."""
+    suffix = PurePosixPath(source.path.casefold()).suffix
+    return tuple(_python_bodies(source, source.lines, min_lines) if suffix == ".py" else _braced_bodies(source, suffix, min_lines))
+
+
 def enclosing_function(source, line):
     """Return the smallest function that contains a line, also in test files."""
     suffix = PurePosixPath(source.path.casefold()).suffix
     if suffix not in FUNCTION_SUFFIXES or any("\r" in text for text in source.lines):
         return None
-    bodies = (_python_bodies(source, source.lines, 1) if suffix == ".py" else _braced_bodies(source, suffix, 1))
-    around = [body for body in bodies if body[1] <= line <= body[2]]
+    around = [body for body in _bodies(source, 1) if body[1] <= line <= body[2]]
     if not around:
         return None
     name, first, last, condition = min(around, key=lambda body: (body[2] - body[1], body[1]))
@@ -222,9 +229,7 @@ def function_pool(source, *, min_lines=MIN_BODY_LINES):
     # Python accepts bare CR as a newline. Snapshot evidence counts LF lines.
     if any("\r" in line for line in lines):
         return
-    bodies = (_python_bodies(source, lines, min_lines) if path.suffix == ".py"
-              else _braced_bodies(source, path.suffix, min_lines))
-    for name, first, last, condition in bodies:
+    for name, first, last, condition in _bodies(source, min_lines):
         excerpt = SourceExcerpt(source, first, last, "\n".join(lines[first - 1:last]))
         yield Function(name, " ".join((condition or "").split()), excerpt)
 

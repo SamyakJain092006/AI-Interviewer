@@ -1,6 +1,7 @@
 """Derive scoped attribution signals from the pinned repository and résumé."""
 
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
@@ -15,6 +16,7 @@ from .repository import GitReadError
 
 BLAME_SECONDS = 30.0
 BLAME_FILES = 200
+BLAME_WORKERS = 4
 HUNK_SECONDS = 10.0
 MIN_HISTORY = 3
 MIN_UPDATES = 2
@@ -400,16 +402,24 @@ def inspect_ownership(repository, resume_text, url, claims):
     counts, own_lines = Counter(), {}
     scoped_lines = scoped_total = 0
     deadline = monotonic() + BLAME_SECONDS
-    for index, source in enumerate(sources):
+
+    def blamed(entry):
+        index, source = entry
+        remaining = deadline - monotonic()
+        if index >= BLAME_FILES or remaining <= 0 or not source.lines:
+            return None
+        try:
+            return snapshot.blame_lines(source, timeout=remaining)
+        except GitReadError:
+            return None
+
+    # Each blame is a Git process of its own, so a few run side by side. The results are read in the fixed file order.
+    with ThreadPoolExecutor(BLAME_WORKERS) as pool:
+        attributions = list(pool.map(blamed, enumerate(sources)))
+    for source, lines in zip(sources, attributions):
         if not source.lines:
             continue
-        remaining = deadline - monotonic()
-        if index >= BLAME_FILES or remaining <= 0:
-            omissions.append(source.path)
-            continue
-        try:
-            lines = snapshot.blame_lines(source, timeout=remaining)
-        except GitReadError:
+        if lines is None:
             omissions.append(source.path)
             continue
         blame = Counter(lines.values())

@@ -179,6 +179,6 @@ Samyak approved Part 1 for Mellum2.1-12B-A2.5B and Granite4.2-3B. Settings cards
 - 2026-12-27: Unseen-candidate, hostile-input and realistic-answer tests built; ten failures fixed in the adapter (judge configuration unchanged). 212 unit tests OK, 7 integration cases PASS, 33/33 hostile cases hold with rules only. New adapter manifest 517a0083…. Record: `doc/AI_INTERVIEWER_UNSEEN_AND_REALISTIC.md`.
 - 2026-12-27: `ai-interviewer-try` v1 (private, no GPU) COMPLETE: exit 0 through `run(MyCopilot())`, rules-only fallback, reason printed.
 - 2026-12-27 19:15 IST: `ai-interviewer-verify` v1 ended (status ERROR by design, 3 of 33 hostile cases failed on the model). Results in `runs/submission/out-verify-v1-results/`.
-- 2026-12-27 19:47 IST: `ai-interviewer-lab` v1 pushed, still queued at 22:20.
+- 2026-12-27 19:47 IST: `ai-interviewer-lab` v1 pushed, still queued at 22:13.
 - 2026-12-27 22:08 IST: `ai-interviewer-try` v8 (private, no GPU) COMPLETE, exit 0 with rules only. For manual testing with a T4.
 - 2026-12-27: private dataset `ai-interviewer-test-cases-2` created (cases with bank-v7), so that the queued run keeps its own pinned file.

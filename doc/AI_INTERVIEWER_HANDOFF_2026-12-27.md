@@ -2,7 +2,7 @@
 
 Read with `doc/AI_INTERVIEWER_UNSEEN_AND_REALISTIC.md` (results so far) and `vendor/AI Interviewer Problem Statement.pdf`.
 
-## State at 22:20 IST (newest, replaces "Judge tuning" and "Next steps" below)
+## State at 22:13 IST (newest, replaces "Judge tuning" and "Next steps" below)
 
 Record of tonight: `doc/AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md` (sections 1 to 16). Samyak asked at about 19:30 for improvements and research through the night, with one notebook kept ready for manual tests (`ai-interviewer-try`).
 
