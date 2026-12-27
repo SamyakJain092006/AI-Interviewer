@@ -9,7 +9,8 @@ from pathlib import Path
 from time import monotonic
 from typing import Protocol
 
-from .config import LIMITS, MODELS, RUNTIME, base_model, model_folder, variant_settings, verify_file
+from .config import (LIMITS, MODELS, RUNTIME, already_checked, base_model, model_folder, variant_settings,
+                     verify_file)
 from .offline import install_offline_guard
 from .schemas import bounded_grammar, grammar_parts, parse_output
 
@@ -215,7 +216,9 @@ class LlamaCppBackend:
         if version(RUNTIME["distribution"]) != RUNTIME["version"]:
             raise ValueError("unexpected llama-cpp-python version")
         started = monotonic()
-        verify_file(self.path, self.pin["gguf_sha256"], size=self.pin["gguf_bytes"])
+        # Hashing 6 GB takes 17 s. The setup cell has done it for every attached file, so do it here only without that.
+        if not already_checked(self.path, self.pin["gguf_sha256"]):
+            verify_file(self.path, self.pin["gguf_sha256"], size=self.pin["gguf_bytes"])
         verified = monotonic()
         device = visible_t4()
         import llama_cpp

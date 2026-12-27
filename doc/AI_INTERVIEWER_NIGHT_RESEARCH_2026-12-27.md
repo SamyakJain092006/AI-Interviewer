@@ -177,3 +177,40 @@ Experiment 3, rule fixed before the result:
 - Two signals that neither method uses: how many commits shaped the function (percentile inside its project, from `git blame`), and whether the README or other documentation names it.
 - Data: the 25 projects of the 13 candidates. No answer labels are involved, so the sealed set stays sealed.
 - Adopt an alternative if the first pick gains at least 10 percentile points on commits and is named in the documentation at least as often. Otherwise keep the baseline.
+
+Result (`tests/realistic/compare_openings.py`, 23 projects with at least four functions):
+
+| Choice of the first function | Commit percentile | Named in the documentation |
+|---|---:|---:|
+| Shared words (baseline) | 58.8% | 7 of 23 |
+| PageRank on calls | 58.6% | 8 of 23 |
+| Both together | 61.6% | 5 of 23 |
+
+**Rejected by the rule.** Calls are matched by name, and names such as `get`, `add` and `write` tie unrelated functions together. A real call graph needs one parser per language. The baseline stays, and the reason shown to the interviewer no longer says "a central part".
+
+## 11. Design questions with a decision in them
+
+Read by hand for all 13 candidates. Before: "why does read_trace use an early return?", "why does clear use exception handling?". Neither names a decision, and "early return" was chosen only because its function came first.
+
+- A plain return value is now asked about only when the project has nothing better. pagesim changed from an early return in the file reader to the hash map of its LRU cache.
+- Each question names an alternative: "why does backward use a set rather than a list?", "why does parse_lines catch the error itself instead of letting it reach the caller?", "why does Store::compact call fsync, and what could go wrong without it?".
+- The "power cut during a write" question was asked about an in-memory cache, because it writes to stderr. It now needs a file-like name in front of `write`.
+- "What was your personal contribution?" no longer follows "which parts did you write yourself?".
+
+This rests on reading, not on a measurement. The new wording has new answers and blind labels (`runs/realistic/*-v7*`), so the judge is measured on what is really asked.
+
+## 12. Team members are asked about their own code
+
+For candidate_02, the only team project in the samples, `git blame` was compared with every planned question. **The opening, design and most job-fit questions were about functions with no line by the candidate** (`handleOrders` 0 of 73, `fromCsv` 0 of 25), because the résumé says "complete backend". Their own `search` (39 of 39) came later. An honest team member would have been judged on other people's code.
+
+Now a function counts as theirs when at least half of its current lines come from their commits, and such functions come first for every kind of question. A teammate's function is used only when the candidate has none, and a job requirement that only a teammate's code shows is asked last and marked in the brief. After the change: 39 of 39, 7 of 7 and 17 of 17 lines for the understanding questions, 39 of 39 for design, 12 of 12 for Java. Test: `test_questions_are_about_the_candidates_own_code`.
+
+Limits: `git blame` gives a line to the last person who touched it, so a formatting commit takes it over. Pair work under one account is not visible.
+
+## 13. How the sealed set will be read (written before it is scored)
+
+Sections 11 and 12 changed which questions are asked. 33 tuning and 51 sealed questions got new answers and blind labels: agreement 94.9% (kappa 0.93) and 90.8% (kappa 0.87). The older questions stay in both sets, marked with whether the current system still asks them.
+
+- Main result: sealed questions that the final system asks, plus the interviewer's own questions, where both labels agree.
+- Also reported: all sealed questions, and the share of answers left out because the labels disagree.
+- One scoring, on the frozen configuration. No change to the system after it.

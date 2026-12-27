@@ -87,6 +87,15 @@ try:
 except Exception as error:
     setup_error = f"{{type(error).__name__}}: {{error}}"
     print("model_error", setup_error, flush=True)
+try:
+    # Every file above was hashed. Pass that on, so that no interview hashes the 6 GB model again.
+    if setup_error is None:
+        sys.path.insert(0, str(SRC))
+        from ai_interviewer.llm.config import CHECKED_ENV, MODELS, file_state, model_folder
+        pin = MODELS["glm4-9b-0414"]
+        os.environ[CHECKED_ENV] = file_state(model_folder(ARTIFACTS, "glm4-9b-0414") / pin["gguf"], pin["gguf_sha256"])
+except Exception as error:   # each interview then hashes the model itself
+    print("model check not passed on:", error)
 status.update(model_error=setup_error, setup_seconds=monotonic() - started)
 (OUT / "setup.json").write_text(json.dumps(status, indent=2) + "\\n")
 """)

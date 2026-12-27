@@ -141,7 +141,7 @@ def requirement_links(priorities, sources, *, avoid=frozenset(), wrote=lambda ex
             if marked and requirement not in linked and not avoid:
                 line = marked[0]
                 linked[requirement] = _excerpt(source, max(1, line - 2), min(len(source.lines), line + 3))
-        if not any(map(wrote, named)):
+        if named and not any(map(wrote, named)):
             # In a team project: any function of the candidate's own that shows the same thing.
             named += [function.excerpt for source in ordered for function in function_pool(source, min_lines=MIN_BODY_LINES)
                       if wrote(function.excerpt) and (source.path, function.excerpt.first) not in avoid
@@ -212,8 +212,8 @@ class DesignChoice:
 
     def questions(self):
         place = f"In {self.excerpt.source.repo}/{self.excerpt.source.path},"
-        article = {"dict": "the ", "dictionary": "the ", "hash map": "the ", "map": "the ", "set": "the ",
-                   "early return": "that "}.get(self.construct, "")
+        article = "the " if self.construct in {"dict", "dictionary", "hash map", "map", "set", "ArrayList", "LinkedList",
+                                               "vector", "deque", "with open", "JOIN"} else ""
         ask = _CHOICE_QUESTIONS.get(self.construct, "why does {name} use {construct} rather than an alternative?")
         used = {"explicit error": "that error", "exception handling": "the error handling",
                 "early return": f"\"{self.found}\""}.get(self.construct, article + self.construct)

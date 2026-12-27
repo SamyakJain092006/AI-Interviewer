@@ -3,6 +3,7 @@
 import hashlib
 from hmac import compare_digest
 import json
+import os
 from pathlib import Path
 
 
@@ -49,6 +50,22 @@ def known_models() -> tuple[str, ...]:
 
 def model_folder(artifacts_dir: Path, model_id: str) -> Path:
     return artifacts_dir / "models" / base_model(model_id)
+
+
+CHECKED_ENV = "AI_INTERVIEWER_CHECKED_MODEL"
+
+
+def file_state(path: Path, sha256: str) -> str:
+    """What must stay the same after a file was checked: its place, size, time and expected content."""
+    place = path.resolve()
+    stat = place.stat()
+    return f"{place}|{stat.st_size}|{stat.st_mtime_ns}|{stat.st_ino}|{sha256}"
+
+
+def already_checked(path: Path, sha256: str) -> bool:
+    """True when the notebook's setup cell checked this very file earlier in the session."""
+    checked = os.environ.get(CHECKED_ENV)
+    return bool(checked) and checked == file_state(path, sha256)
 
 
 def verify_file(path: Path, expected_sha256: str, *, size: int | None = None) -> None:

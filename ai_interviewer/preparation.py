@@ -500,13 +500,15 @@ def _overview(repository: PreparedRepository) -> tuple[str, list[dict]]:
     return " ".join(parts) or "The repository holds no readable source or README.", statements
 
 
-def _priority_evidence(priorities: dict[str, str], connections: dict[str, SourceExcerpt]) -> tuple[tuple[int, int], list[dict]]:
+def _priority_evidence(priorities: dict[str, str], connections: dict[str, SourceExcerpt],
+                       wrote=lambda excerpt: True) -> tuple[tuple[int, int], list[dict]]:
     statements = []
     counts = Counter()
     for requirement, source in connections.items():
         priority = priorities[requirement]
         counts[priority] += 1
-        statements.append({"text": f"Repository material for the {priority}-have requirement: {requirement}",
+        whose = "" if wrote(source) else " (committed by someone else on the team)"
+        statements.append({"text": f"Repository material for the {priority}-have requirement{whose}: {requirement}",
                            "evidence": [{"type": "job_description", "quote": requirement}, source.evidence()]})
     return (counts["must"], counts["nice"]), statements
 
@@ -588,7 +590,7 @@ def prepare(resume: dict, repos: list[dict], job_description: dict, build_result
             statements = described + statements
             ownership = inspect_ownership(repository, resume_text, descriptor["url"], match.claims)
             connections = requirement_links(priorities, repository.sources, wrote=ownership.wrote)
-            priority, related = _priority_evidence(priorities, connections)
+            priority, related = _priority_evidence(priorities, connections, ownership.wrote)
             statements.extend(related)
             history = ownership.history_statement()
             if history is not None:

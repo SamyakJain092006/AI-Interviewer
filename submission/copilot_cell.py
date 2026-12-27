@@ -30,8 +30,12 @@ class MyCopilot:
         environment["PYTHONPATH"] = str(SRC)
         environment["PYTHONUNBUFFERED"] = "1"
         environment["AI_INTERVIEWER_MODEL"] = "glm4-9b-0414"
-        # Without a usable model the interviewer still runs, on its rules alone.
-        environment["AI_INTERVIEWER_ARTIFACTS"] = str(ROOT / "unavailable" if setup_error else ARTIFACTS)
+        if os.environ.get("HARNESS_RANK_RUNS"):
+            # The ranking follows fixed rules on the finished reports. It needs no model and no GPU.
+            environment.pop("AI_INTERVIEWER_ARTIFACTS", None)
+        else:
+            # Without a usable model the interviewer still runs, on its rules alone.
+            environment["AI_INTERVIEWER_ARTIFACTS"] = str(ROOT / "unavailable" if setup_error else ARTIFACTS)
         self._process = subprocess.Popen(
             [str(PYTHON), "-m", "ai_interviewer.interviewer"], cwd=str(SRC), env=environment,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")

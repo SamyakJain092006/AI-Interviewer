@@ -1,6 +1,7 @@
 """Résumé claims the repository does not back up, and answers that say nothing or talk to the grader."""
 
 import unittest
+import unittest.mock
 
 from ai_interviewer.claim_gaps import claimed_technologies
 from ai_interviewer.injection import split_answer
@@ -178,6 +179,15 @@ class TeamTests(unittest.TestCase):
             session.record("A good answer.")
         project = self.fixture.brief["projects"][0]
         return session.report(), " ".join(questions), project["statements"][0]["text"], project["claims"][0]["status"]
+
+    def test_the_brief_says_when_a_teammate_wrote_the_matching_code(self):
+        self.fixture.commit("test_wallet.py", "def test_refund():\n    assert True\n", ("Bo Teammate", "bo@example.test"))
+        session = Interviewer(HybridWorker(Judge()))
+        with unittest.mock.patch("ai_interviewer.preparation.requirements", return_value={"Testing: you write tests": "must", "Python": "must"}):
+            self.fixture.start("Implemented the menu search.", session=session)
+        texts = [item["text"] for item in self.fixture.brief["projects"][0]["statements"]]
+        self.assertIn("Repository material for the must-have requirement (committed by someone else on the team): Testing: you write tests", texts)
+        self.assertIn("Repository material for the must-have requirement: Python", texts)
 
     def test_questions_are_about_the_candidates_own_code(self):
         for claim in ("Built the ledger with refunds, wallet history and order status.", "Implemented the menu search."):

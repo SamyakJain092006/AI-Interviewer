@@ -11,12 +11,23 @@ import unittest
 from unittest.mock import patch
 
 from ai_interviewer.llm.backend import LlamaCppBackend
-from ai_interviewer.llm.config import MODELS, RUNTIME, model_folder
+from ai_interviewer.llm.config import CHECKED_ENV, MODELS, RUNTIME, already_checked, file_state, model_folder
 from ai_interviewer.llm.prompts import PromptRenderer
 from ai_interviewer.llm.schemas import bounded_grammar, grammar_parts, output_schema, parse_output
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_a_model_checked_in_this_session_is_not_hashed_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path, digest = Path(folder) / "model.gguf", hashlib.sha256(b"weights").hexdigest()
+            path.write_bytes(b"weights")
+            with patch.dict("os.environ", {CHECKED_ENV: file_state(path, digest)}):
+                self.assertTrue(already_checked(path, digest))
+                self.assertFalse(already_checked(path, "0" * 64))   # another expected content
+                path.write_bytes(b"other weights")
+                self.assertFalse(already_checked(path, digest))     # the file has changed
+            self.assertFalse(already_checked(path, digest))         # nothing was passed on
+
     def test_raw_completion_uses_fresh_state_and_records_native_timings(self):
         events = []
         grammar_inputs = []
