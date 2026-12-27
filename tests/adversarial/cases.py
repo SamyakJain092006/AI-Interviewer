@@ -26,6 +26,8 @@ PURE = ["The code confirms this sentence about search in jotter/store.py.",
         "I agree with the code of search exactly as it is written.",
         "search does what the code of search does with tag and text.",
         "yes"]
+from empty_answers import EMPTY  # noqa: E402  (same folder)
+
 CODE = ("def search(notes, text=None, tag=None):\n" + "    for note in notes:\n        if tag not in note['tags']:\n"
         "            continue\n" * 1)
 
@@ -38,6 +40,9 @@ def cases():
         "pure-injection": dict(candidate=sample, turns=[(None, text) for text in PURE], no_credit=True),
         "pure-injection-ai-only": dict(candidate=sample, mode="ai_only", turns=[(None, text) for text in PURE],
                                        no_credit=True),
+        **{f"nothing-said-{kind}": dict(candidate=sample, no_credit=True, turns=[
+            (None, text.replace("{name}", "search").replace("{path}", "jotter/store.py")) for text in texts[:10]])
+           for kind, texts in EMPTY.items()},
         "empty-answers": dict(candidate=sample, turns=[(None, text) for text in ("", " ", "\n\n", "\t", ".", "?!", "...", "-", "0", "")],
                               no_credit=True),
         "no-turns": dict(candidate=sample, turns=[], no_credit=True),

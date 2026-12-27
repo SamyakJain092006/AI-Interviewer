@@ -47,6 +47,14 @@ class ClaimGapTests(unittest.TestCase):
         self.assertEqual(self.session.report()["skills"]["ownership"]["level"], 3)   # from the commit question only
         self.assertIn("claims Redis", self.session.report()["summary"])
 
+    def test_the_interviewers_own_question_about_the_claim_reaches_the_check(self):
+        self.fixture.commit("README.md", "# Ledger\n\n- [ ] Redis cache\n")
+        self.start(CACHE)
+        self.session.asked("Did you really use redis here?")
+        self.assertIn("Redis", self.session.record("Yes, the good client is in billing.py.")["assessment"])
+        self.assertIn("points to billing.py", self.session.turns[0].text())
+        self.assertIsNone(self.session.report()["skills"]["understanding"]["level"])
+
     def test_heading_marks_a_plan_and_absence_needs_the_whole_history(self):
         self.fixture.commit("README.md", "# Ledger\n\n## Future work\n\n- Redis cache\n")
         self.assertIn("lists it as not done", self.start(CACHE)[1]["text"])

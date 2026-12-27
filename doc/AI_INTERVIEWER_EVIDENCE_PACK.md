@@ -2,6 +2,8 @@
 
 Started 2026-12-26 by Claude Code. Facts and file pointers only; no prose for the submission documents. Every number below is copied from the linked record; check the record before quoting it.
 
+> **Superseded, 27 December.** Sections 1 to 3 describe the judge and notebook of 26 December. That notebook (`ai-interviewer-final` v1 and v2) broke the submission rule for the last cell and must not be submitted. The current state is in `AI_INTERVIEWER_UNSEEN_AND_REALISTIC.md` and `AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md`. The measurements below stay valid for the version they name.
+
 ## 1. Final system state (2026-12-26)
 
 - Runtime: rules decide first (`RuleWorker`); otherwise the sentence-level claim check (`ai_interviewer/llm/claim.py`, `ClaimWorker`) via `HybridWorker` (`ai_interviewer/llm/adapter.py`). A model "supported" stays unconfirmed until a linked follow-up agrees (`Finding.confirmed`, `interviewer.py`).

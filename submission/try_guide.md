@@ -6,9 +6,10 @@
 At a question: **Enter** asks it, or type your own question. `/notes` shows the live notes and `/end` finishes with the report.
 To start another interview, change the next cell and run it and the last cell again.
 
-**Preview, 27 December, 20:00.** The marks of the completeness check are still being measured.
+**Preview, 27 December, 20:15.** The mark of the completeness check is still being measured.
 
 Worth trying:
+- **candidate_02**: "built the complete backend", but the history shows four authors. The wallet and refund code is a teammate's.
 - **candidate_04**: the résumé claims Redis, JWT and Kubernetes, and the project's own README lists them as not done. Look at the brief, then answer that question with a bluff and with the truth.
 - **candidate_05**: `package.json` names another author. **candidate_06**: a benchmark figure, and the build failed.
 - The same answer in good and in broken English, a confident wrong answer, and half an answer.

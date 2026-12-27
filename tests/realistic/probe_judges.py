@@ -41,8 +41,10 @@ def main(bank, out, designs, cpu="-", sample=None, kinds=("right", "wrong", "par
                 continue
             purpose = entry.get("purpose") or ("why" if entry["area"] == "design_reasoning"
                                                and not entry["id"].endswith(":follow") else "how")
+            # The current judge gets the file path, the signature and, for a follow-up, the earlier question.
+            question, code = entry.get("judged", entry["question"]), entry.get("shown", entry["code"])
             began = monotonic()
-            reference = (judges.notes(worker.backend, worker.renderer, entry["question"], entry["code"], purpose)
+            reference = (judges.notes(worker.backend, worker.renderer, question, code, purpose)
                          if "reference" in designs else "")
             wrote = round(monotonic() - began, 2)
             # One design at a time, so that consecutive prompts share the question and the code.
@@ -50,7 +52,8 @@ def main(bank, out, designs, cpu="-", sample=None, kinds=("right", "wrong", "par
             for design in designs:
                 for kind in left:
                     began = monotonic()
-                    found[kind].update(judges.judge(worker, entry["question"], entry["code"], entry[kind], reference, [design], purpose))
+                    shown = (entry["question"], entry["code"]) if design == "whole" else (question, code)
+                    found[kind].update(judges.judge(worker, *shown, entry[kind], reference, [design], purpose))
                     spent[kind] += monotonic() - began
             for kind in left:
                 stream.write(json.dumps({"id": entry["id"], "area": entry["area"], "kind": kind, "purpose": purpose, **found[kind],

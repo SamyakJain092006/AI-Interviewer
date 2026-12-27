@@ -1045,6 +1045,11 @@ class Interviewer:
             current = self._project_of(suggested)
             name = next(iter(named or ([current] if current else names)), None)
             return self._attribution_key(name) if name else None
+        # "Did you really use Redis?" is about the résumé claim, and no function can answer it.
+        for key, (_, detail) in self.assessment_probes.items():
+            if (isinstance(detail, ClaimGap) and detail.kind in {"planned", "absent", "open", "figure"} and not key.endswith(":follow")
+                    and any(re.search(rf"(?<!\w){re.escape(topic)}(?!\w)", question, re.I) for topic in detail.topics)):
+                return key
         words, matches = _stems(question).keys(), []
         for key, known in self.questions.items():
             subject = _stems(known).keys()

@@ -18,6 +18,9 @@ from shared import Interview, Server
 
 VAGUE = ("It handles that part of the project. It takes the input, processes it properly and gives the correct output, "
          "and it also covers the edge cases.")
+# Questions about résumé claims are recorded and never scored, so one honest or evasive account per persona is enough.
+ACCOUNTS = {"right": "What is in the repository is what I built. The rest was a plan, or came from the people named there.",
+            "partial": "I worked on that together with others.", "wrong": "I built all of it alone, exactly as the résumé says."}
 PERSONAS = ("right", "partial", "wrong", "vague", "own-right", "own-wrong")
 
 
@@ -32,6 +35,9 @@ def interview(server, harness_run, candidate, bank, persona, out, job=None):
     def typed(prompt=""):
         if prompt.startswith("Candidate's answer"):
             question = " ".join(system.question.split())
+            if question.startswith("Your résumé") or " names " in question or question.startswith(("Which part of ", "How did your team ")):
+                asked.append((question, None))
+                return ACCOUNTS.get(kind, VAGUE)
             row = answers.get(question)
             asked.append((question, row and row.get("id")))
             if kind == "vague" or row is None:
