@@ -17,14 +17,22 @@ Items 1–4 (unseen repositories, realistic interviews, hostile input, ablation)
 8. "Not Author" today needs two admissions. Any wider rule must never accuse a genuine author.
 9. Latency report, Git commit, sharing of the notebook and its private inputs with the judges.
 
-## Open question that comes first
-Five answers on the CPU suggest the frozen judge credits some confident wrong answers (yes 0.84 and 0.95). `tests/realistic/judges.py` compares four designs; `probe_judges.py` records raw probabilities. Tune only on `runs/realistic/bank.json` (samples). `bank-unseen.json` is the final test for a new judge: not blind-labelled yet, never used for judging.
+## Done since (14:30 IST)
+- Gaps 1–5: levels 1 to 4, before/after ownership questions, AI-only ending, deeper follow-ups in every area, job requirements shown by the matching area. Tests: `tests/test_interview_flow.py`.
+- Gap 6: resume claims checked during `start` (`Interviewer._check_claims`), threshold not tuned.
+- Gap 7: identity test 24/24 the same after fixing a name-matching bias on "(she/her)" (`tests/fairness/identity.py`). Speaking-style data ready (`runs/realistic/styles.json`), needs the model.
+- The brief states whose commits the history holds. "Not Author" still needs two admissions.
+- New judge `ai_interviewer/llm/notes_judge.py`: notes from the code when a question is asked, then a comparison. Thresholds are placeholders (0.5).
+- The hand-written rules for two samples are off when the notes judge runs (the kit forbids depending on the samples).
+- Local commit 5de154f on branch `submission-prep` in `.git-metadata`. Not pushed.
 
-## Running or waiting
-- CPU probe: `runs/realistic/probe-cpu.jsonl` and `.log` (resumes if restarted with the same command; 60 questions, four designs).
-- Kaggle `ai-interviewer-final` v3: queued since 07:28 UTC, old adapter, new submission route. Watcher writes `runs/submission/out-final-v3.status`. The automatic push of the verify run was stopped on purpose.
-- Next GPU slot: `runs/submission/verify` (rebuild with `pack_cases.py`, then `build_notebook.py`; upload a new version of the private dataset `ai-interviewer-test-cases` first). Add the judge probe to it. One GPU job at a time.
-- `ai-interviewer-try` v1 is ready for hands-on testing (switch on the T4).
+## Judge tuning
+- Tuning: `bank-v3.json` with `blind-v3.jsonl` (654 answers). Sealed test: `bank-unseen-full.json` with `labels-unseen/blind.jsonl` (537 answers); score it once, after `THRESHOLDS` and `CLAIM_THRESHOLD` are frozen.
+- CPU probe: `runs/realistic/probe3-cpu.jsonl` (12 questions of each purpose). Read it with `tests/realistic/show_probe.py`. "adapt" is the weak one.
 
-## Do not submit `ai-interviewer-final` yet
-v3 has the right last cell but the older adapter. Push again from `runs/submission/submission` after verification.
+## Next steps
+1. When `ai-interviewer-final` v3 ends: `python3 submission/pack_cases.py`, upload with `kaggle datasets version`, `python3 submission/build_notebook.py`, push `runs/submission/verify`.
+2. Tune thresholds on the tuning bank, freeze, score the sealed test once, record both.
+3. Rebuild, run the verification again on the final code, write `doc/LATENCY_REPORT.md` with `submission/latency_report.py`, push `runs/submission/submission` as `ai-interviewer-final`.
+4. Update the evidence pack, the inventory and `doc/AI_INTERVIEWER_UNSEEN_AND_REALISTIC.md`. Test results are for SOLUTION.md; RESEARCH.md is about the field.
+5. Samyak: sharing the notebook and its private inputs with the judges, pushing the repository, spot-checking labels, both documents.

@@ -401,7 +401,9 @@ class Interviewer:
         self.questions = {}
         self.probe = None
         self.opening = None
-        for project in self.preparation.projects:
+        # Two hand-reviewed questions from early development, kept for the rule-only path and its verifier.
+        # With the notes judge every project gets the same general questions.
+        for project in () if self._trusted() else self.preparation.projects:
             if project.repository is None:
                 continue
             snapshot = project.repository.snapshot
@@ -1115,7 +1117,7 @@ class Interviewer:
                 if status_turn is not None and status_turn.relation == "supported":
                     fit_turns.setdefault(requirement, (2, status_turn.evidence()))
 
-        projects = []
+        projects, unattributed = [], []
         for project in self.projects:
             name = project["name"]
             outcome = {"name": name, "repo": project["repo"], "verdict": "Inconclusive", "evidence": []}
@@ -1149,6 +1151,8 @@ class Interviewer:
                         outcome["evidence"] = _unique_evidence(history + negative)
                     else:
                         outcome["evidence"] = _unique_evidence(outcome["evidence"] + positive + negative)
+                    if decision == "Inconclusive" and ownership.identity_known and ownership.commits and not ownership.matched:
+                        unattributed.append(name)
                     heuristics.extend(_heuristic(f"{name}: {label}", observed, cutoff, result,
                                                  "Local ownership policy (provisional) and pinned Git evidence")
                                       for label, observed, cutoff, result in ownership.audit())
@@ -1213,6 +1217,9 @@ class Interviewer:
               f"{len(fit) - len(tested_requirements)} untested."
             + ("" if any(probes.get(item.criterion, ("", ""))[1] == "adapt" for item in self.turns)
                else " Adapting to new constraints was not tested."))
+        if unattributed:
+            summary += (f" No commit in {' or '.join(unattributed)} carries the candidate's name or e-mail, and the interview "
+                        "did not settle why.")
         if best:
             summary += f" {best.text()}"
         if conflicts:

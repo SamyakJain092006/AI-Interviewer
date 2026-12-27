@@ -589,6 +589,9 @@ def prepare(resume: dict, repos: list[dict], job_description: dict, build_result
             priority, related = _priority_evidence(priorities, connections)
             statements.extend(related)
             ownership = inspect_ownership(repository, resume_text, descriptor["url"], match.claims)
+            history = ownership.history_statement()
+            if history is not None:
+                statements.append(history)
             for claim in match.claims:
                 probe = find_status_probe(claim.text, repository.sources)
                 if probe is not None:

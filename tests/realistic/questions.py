@@ -14,7 +14,17 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "vendor/starter-kit")]
 
 
-def open_session(candidate, worker=None):
+class Asks:
+    """Stands in for the loaded judge, so that a session plans the questions the real system asks."""
+
+    checks_the_question = True
+
+    @staticmethod
+    def propose(request):
+        return None
+
+
+def open_session(candidate, worker=Asks()):
     """Start an interview through the harness and keep the started object."""
     from ai_interviewer.interviewer import Interviewer
     from harness import run

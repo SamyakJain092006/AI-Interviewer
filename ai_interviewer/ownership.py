@@ -152,6 +152,27 @@ class Ownership:
     def commit_evidence(self, entries):
         return [{"type": "commit", "repo": self.repo, "commit": entry.commit} for entry in entries]
 
+    def history_statement(self):
+        """Say in plain words whose commits these are. A different name can have an innocent reason."""
+        if not self.commits or not self.identity_known:
+            return None
+        total, own = len(self.commits), len(self.matched)
+        scope = "" if self.complete_history else " most recent"
+        if own == total:
+            text = f"All {total}{scope} commits carry the candidate's name or e-mail."
+        elif own:
+            text = f"{own} of {total}{scope} commits carry the candidate's name or e-mail."
+        else:
+            text = (f"None of the {total}{scope} commits carries the candidate's name or e-mail. "
+                    "This can have an innocent reason, such as another Git account, so ask about it.")
+        if total == 1:
+            text += " The whole project arrived in one commit, so the history shows nothing about how it was built."
+        elif self.bulk:
+            text += " Most of the code arrived in one large commit."
+        cited = (self.matched or self.commits)[:2]
+        return {"text": text.replace("All 1 commits carry", "The only commit carries")
+                .replace("None of the 1 commits carries", "The only commit does not carry"), "evidence": self.commit_evidence(cited)}
+
     def negative_history(self):
         return (self.material and self.identity_known and self.complete_history and self.complete_blame
                 and len(self.commits) >= MIN_HISTORY and not self.bulk

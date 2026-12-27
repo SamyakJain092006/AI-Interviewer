@@ -1,32 +1,38 @@
 # AI Interviewer
 
-This offline Python slice implements the seven official methods and the JSON Lines entry point. It reads the committed refund method from Git, binds the actual question, asks a replaceable rule worker for a typed finding, checks its scope and exact quote, and records the outcome. Feedback, live notes and final reports read from that turn history. The separate Campus Eats verifier provides the expected outcomes. The adapter never loads its case file or labels.
+An offline system that reads a candidate's resume projects and Git history, plans an interview, judges each answer against the code, and writes a report with evidence. It works beside a human interviewer (copilot mode) or alone (AI-only mode), and ranks candidates interviewed for the same job. Built for the IICPC AI Hackathon on the official text harness.
 
-The current worker recognizes two reviewed questions about the Campus Eats refund flow. It uses a narrow rule set for this development slice. General claim verification, semantic grading with a pinned local model, manipulation penalties and red-team testing are pending. Correct explanations demonstrate understanding. Ownership, design reasoning and job fit remain unassessed in this slice. A structurally valid model proposal will still need semantic checks when local inference is integrated.
+## How it works
 
-The baseline ranker uses the documented provisional policy. The normalized must-have fit and the ownership contribution are added as exact rational values. Ownership contributes 1 for Author, 1/2 for Inconclusive or 0 for Not Author. Tie-breaks use must-have coverage, nice-to-have level contribution, then candidate ID. The values are a ranking convention rather than ownership probabilities. The same-JD validation is performed by the official harness when loading run directories.
+1. **Prepare.** Match resume projects to repositories, read the code, tests, README, history and build results, check the resume claims, and plan questions across ownership, understanding, design reasoning and job fit.
+2. **Ask.** One question at a time. A good answer leads to a harder one (how, then why, then how it would adapt). A vague answer leads deeper into the same code. No answer leads to an easier question. AI-only mode stops when every area is settled.
+3. **Judge.** When a question is asked, a local model writes short notes from the code. The answer is then compared with the notes and the code. The interviewer's own questions are matched to code in the same way.
+4. **Report.** A verdict, a level per area and per job requirement, and the conversation moment and code behind each. When the evidence is thin the verdict is Inconclusive.
 
-## Project layout
+The model is GLM-4-9B-0414 (4-bit, llama.cpp) on one T4 GPU. If it cannot load, the interview still runs and judges almost nothing.
 
-- [`ai_interviewer/`](ai_interviewer/) contains the seven-method adapter and its JSON Lines entry point.
-- [`tests/`](tests/) contains unit tests, the harness integration runner, and the [independent Campus Eats verifier and fixtures](tests/campus_eats/).
-- [`vendor/starter-kit/`](vendor/starter-kit/) contains the official harness, schemas, examples, and fabricated candidates. The [problem statement](vendor/AI%20Interviewer%20Problem%20Statement.pdf) sits alongside it.
-- [`doc/`](doc/) contains project plans, benchmarks, and research notes. Start with the [handoff](doc/AI_INTERVIEWER_CODEX_HANDOFF.md) for project context.
+## Layout
 
-## Run locally
+| Path | Content |
+|---|---|
+| `ai_interviewer/` | The seven harness methods, repository reading and the judge |
+| `submission/` | Builds the Kaggle notebook, the hands-on notebook and the verification notebook |
+| `tests/` | Unit tests, and the unseen-repository, hostile-input, realistic-answer and fairness tests |
+| `vendor/` | The official starter kit and problem statement |
+| `doc/` | Plans, measurements and decision records |
 
-Use Python 3.10 or later and Git. Run these commands from the repository root. Choose a fresh path under `runs/` for each integration run.
+## Run
 
 ```bash
-python3 -m unittest discover -v
-python3 -m tests.run_cases vendor/starter-kit \
-  tests/campus_eats/oracle.py runs/campus-eats
+python3 -m unittest discover            # unit tests, no model needed
+python3 submission/build_notebook.py    # writes the notebooks to runs/submission/
 ```
 
-The runner sends all seven cases through the official harness in class and JSON Lines modes. It replays each configuration twice, checks every run with the independent verifier, and compares emitted replies between connections. It stores logs and transcripts in the new run directory.
+Without a model, an interview in the terminal:
 
-## Verified
+```bash
+cd vendor/starter-kit
+PYTHONPATH=../.. python3 -m harness run --cmd "python3 -m ai_interviewer.interviewer" --candidate candidates/candidate_04
+```
 
-- Eight implementation unit tests and seven independent verifier unit tests.
-- Seven acceptance cases across two connections and two fresh runs each. All 28 harness runs pass and produce matching replies for identical inputs.
-- Two zero-turn official harness runs on a shared JD, then a fresh ranking run in each connection with the inputs reversed. Ranking output was identical. The zero-turn reports provide a tie case, not a measure of ranking quality.
+With the model, use the Kaggle notebook with a T4 GPU and Internet Off. Its last cell is `run(MyCopilot())`, and the harness environment variables choose the candidate, script and mode.
