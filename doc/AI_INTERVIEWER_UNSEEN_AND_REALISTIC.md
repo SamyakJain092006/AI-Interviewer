@@ -103,4 +103,4 @@ CPU result on 12 tuning questions of each kind, answers with agreeing labels, pa
 
 ## 8. T4 results
 
-Pending: `samyakjain092006/ai-interviewer-verify` v1.
+`samyakjain092006/ai-interviewer-verify` v1 (27 December, 16:51 to 19:15 IST) finished every part. On 591 tuning answers the notes judge accepted 80.4% of right, 10.1% of partly right and 2.5% of wrong answers; the judge of 26 December accepted 65%, 47% and 14%. All contract runs passed and repeated identically. Three of 33 hostile cases failed, because an answer without content could earn credit. Details, causes and the changes since: `AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md`, sections 4 to 6.

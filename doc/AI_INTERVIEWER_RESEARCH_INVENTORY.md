@@ -156,6 +156,7 @@ Notes on the selection, to state honestly:
 
 - Closest systems: Project Viva, InterviewOS, Open Interview, RepoCoach, CVQuest, CodeSubmit, UNSW automated oral assessment.
 - Studies: Explain Your Code (oral scores correlated with GPA, 0.468, 210 students); Oral Exams for CS1 in the LLM era; Code-QA-Bench; SWE-QA; CodeRAG-Bench; RepoCoder; US OPM structured interviews; "The AI interviewer" (Nature Sci. Rep.); LLM-as-an-Interviewer; Promises and Perils of Mining GitHub; Stanford MOSS; ALCE; MT-Bench / Chatbot Arena; Reliability without Validity.
+- Added on 27 December (`AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md`): judging with a reference and partly right answers (section 1), Git identity, rewritten history and trust in commits (1b, 9), ranking functions by calls (10), tools companies use and two studies on interviews (16).
 - Report design: Mislevy evidence-centred design; OPM structured interviews; ALCE; Nielsen progressive disclosure; adaptive-interviewer replay.
 - Wording fairness: delivery vs content; options compared were rules with normalisation, similarity and entailment, direct model grading, claim extraction and verification, rewriting, training or a reviewer. Claim extraction and verification is the route taken (C4).
 

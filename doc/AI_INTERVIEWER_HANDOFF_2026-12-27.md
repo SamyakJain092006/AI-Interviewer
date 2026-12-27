@@ -2,6 +2,17 @@
 
 Read with `doc/AI_INTERVIEWER_UNSEEN_AND_REALISTIC.md` (results so far) and `vendor/AI Interviewer Problem Statement.pdf`.
 
+## State at 22:20 IST (newest, replaces "Judge tuning" and "Next steps" below)
+
+Record of tonight: `doc/AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md` (sections 1 to 16). Samyak asked at about 19:30 for improvements and research through the night, with one notebook kept ready for manual tests (`ai-interviewer-try`).
+
+- Waiting in Kaggle's queue since 19:47: `ai-interviewer-lab` v1 (new judge inputs, completeness check, injections, speaking styles). When it ends, `runs/submission/chain-speed.sh` pushes `ai-interviewer-speed` (memory, speed, and all current tuning questions, bank-v7).
+- Then: choose the marks by the rules in sections 6 and 14, freeze them, rerun all local suites, `python3 submission/pack_cases.py` (bank-v8), upload as a new version of `ai-interviewer-test-cases-2`, build, push `runs/submission/verify`. That run scores the sealed set (`bank-unseen-v8.json`, `blind-unseen-v8.jsonl`) once, read as section 13 says.
+- Do not run `pack_cases.py` before the speed run has been pushed: the notebook pins the hash of the packed file.
+- After it: `doc/LATENCY_REPORT.md` with `submission/latency_report.py`, push `runs/submission/submission` as `ai-interviewer-final`.
+- Local suites: `python3 -m unittest discover` (261), `tests/run_cases.py` (7), `tests/adversarial/run_cases.py` (38), `resume_attack.py` (24), `fuzz.py` (156), `tests/fairness/identity.py` (36). Point `TMPDIR` at a disk folder, because `/tmp` fills up.
+- Open for Samyak: another named author blocks "Author"; a false résumé claim is reported but does not change the verdict; pushing the repository; sharing with the judges.
+
 ## Approved by Samyak today
 Items 1–4 (unseen repositories, realistic interviews, hostile input, ablation), then "get started on a fix for all the asks". Not approved: publishing or pushing the Git repository, the bonus feature. RESEARCH.md and SOLUTION.md are written only by Samyak.
 
