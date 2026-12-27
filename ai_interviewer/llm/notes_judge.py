@@ -10,6 +10,7 @@ what was asked: a true remark that leaves the question open earns nothing.
 
 import json
 from math import isfinite
+from threading import Thread
 from time import monotonic
 
 from ..interviewer import ANSWER_NEEDS, Proposal, Request
@@ -217,10 +218,33 @@ class NotesJudge:
         self.thresholds = thresholds
         self.views = views
         self.notes = {}
+        self._ahead = None
 
     def prepare(self, purpose: str, question: str, source) -> None:
-        """Write the notes of the first view. Safe to call again: the same question gives the same notes."""
-        self._notes(*view(self.views[0], purpose, question, source))
+        """Write notes while the candidate is still answering. The same question always gives the same notes.
+
+        Only the last view is written in the background. An answer that comes at once then waits for one set of notes
+        at most, which keeps the reply inside the harness limit.
+        """
+        self._settle()
+        *first, last = [view(name, purpose, question, source) for name in self.views]
+        for key in first:
+            self._notes(*key)
+
+        def write():
+            try:
+                self._notes(*last)
+            except Exception:   # the notes are written again, or skipped, when the answer arrives
+                pass
+
+        self._ahead = Thread(target=write, daemon=True)
+        self._ahead.start()
+
+    def _settle(self, deadline_s=LIMITS["call_seconds"]) -> None:
+        """The model does one thing at a time: wait for notes that are still being written."""
+        if self._ahead is not None:
+            self._ahead.join(deadline_s)
+            self._ahead = None
 
     def _notes(self, *key, deadline_s=LIMITS["call_seconds"]) -> str:
         if key[2] and key not in self.notes:
@@ -229,6 +253,7 @@ class NotesJudge:
 
     def choose_code(self, question: str, codes: list[str]) -> int | None:
         """The position of the excerpt a question is about, or None."""
+        self._settle()
         found = pick_excerpt(self.backend, self.renderer, question, codes)
         best = max(PICK_CHOICES, key=lambda label: found[label])
         position = PICK_CHOICES.index(best)
@@ -238,6 +263,7 @@ class NotesJudge:
         """True only when the code clearly shows the claim. A model "no" is never used against a candidate."""
         if split_answer(claim)[1]:   # a claim that talks to the reviewer is never marked as verified
             return False
+        self._settle()
         try:
             return check_claim(self.backend, self.renderer, claim, code)["yes"] >= CLAIM_THRESHOLD
         except Exception:
@@ -262,6 +288,7 @@ class NotesJudge:
         answer = split_answer(request.answer, f"{request.question}\n{shown_code(request.source)}")[0]
         if not shown_code(request.source) or not answer:
             return proposal("unresolved")
+        self._settle(left())
         try:
             found = check(self.views[0])
             if found is None:
