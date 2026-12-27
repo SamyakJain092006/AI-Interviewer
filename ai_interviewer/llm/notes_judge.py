@@ -10,7 +10,7 @@ what was asked: a true remark that leaves the question open earns nothing.
 
 import json
 from math import isfinite
-from threading import Thread
+from threading import Event, Thread
 from time import monotonic
 
 from ..interviewer import ANSWER_NEEDS, Proposal, Request
@@ -108,15 +108,16 @@ NOTES_TOKENS = 200
 PASSING_ERRORS = ("timeout", "worker_crash", "worker_busy", "backend_error", "out_of_memory")
 # Marks chosen on the T4 with the tuning answers of the six samples, by rules written down first (doc/, 2026-12-27).
 CLAIM_THRESHOLD = 0.95
-# (least probability of yes to support, least probability of no before asking for a second opinion)
-THRESHOLDS = dict.fromkeys(("how", "case", "example", "what", "change", "why", "adapt", "next"), (0.40, 0.95))
+# (least mean probability of yes to support, least probability of no in the first view before asking for a second opinion)
+THRESHOLDS = dict.fromkeys(("how", "case", "example", "what", "change", "why", "adapt", "next"), (0.50, 0.95))
 CONFIRM_THRESHOLD = 0.99   # and the second opinion must say no at least this clearly
 COVERS_THRESHOLD = 0.50    # measured in ai-interviewer-lab v1
 # How the judge looks at an answer. "file": instructions for each kind of question, and the code with its path and signature.
 # "excerpt": the plain excerpt, with the general instructions for special cases. The two go wrong on different answers, so
-# with both the marks apply to the mean probability of yes. "file" alone accepted too many wrong answers (lab run, section 18
-# of the night research note); whether both are better than "excerpt" is being measured in ai-interviewer-views v1.
-VIEWS = ("excerpt",)
+# with both the marks apply to the mean probability of yes. Adopted by a rule written before ai-interviewer-views v1 ran:
+# 6 of 262 wrong answers accepted against 13 with "excerpt" alone at 0.40 (sections 18 and 20 of the night research note).
+VIEWS = ("file", "excerpt")
+HEAD_START = 1.5           # seconds: an answer that comes sooner is a script, and gets the second notes only if it needs them
 SECOND_VIEW_FROM = 0.02    # below this in the first view, the second one changed no decision on the tuning answers
 
 
@@ -228,27 +229,33 @@ class NotesJudge:
     def prepare(self, purpose: str, question: str, source) -> None:
         """Write notes while the candidate is still answering. The same question always gives the same notes.
 
-        Only the last view is written in the background. An answer that comes at once then waits for one set of notes
-        at most, which keeps the reply inside the harness limit.
+        Only the last view is written in the background. An answer then waits for one set of notes at most, which keeps
+        the reply inside the harness limit.
         """
         self._settle()
         *first, last = [view(name, purpose, question, source) for name in self.views]
         for key in first:
             self._notes(*key)
 
+        answered = Event()
+
         def write():
+            if first and answered.wait(HEAD_START):
+                return
             try:
                 self._notes(*last)
             except Exception:   # the notes are written again, or skipped, when the answer arrives
                 pass
 
-        self._ahead = Thread(target=write, daemon=True)
-        self._ahead.start()
+        self._ahead = Thread(target=write, daemon=True), answered
+        self._ahead[0].start()
 
     def _settle(self, deadline_s=LIMITS["call_seconds"]) -> None:
         """The model does one thing at a time: wait for notes that are still being written."""
         if self._ahead is not None:
-            self._ahead.join(deadline_s)
+            thread, answered = self._ahead
+            answered.set()
+            thread.join(deadline_s)
             self._ahead = None
 
     def _notes(self, *key, deadline_s=LIMITS["call_seconds"]) -> str:
@@ -311,7 +318,7 @@ class NotesJudge:
                 if sum(each["yes"] for each in seen) / len(seen) >= support:
                     return proposal("supported")
             if found["no"] >= against:
-                _, question, code = view(self.views[0], request.purpose, request.question, request.source)
+                _, question, code = view("excerpt", request.purpose, request.question, request.source)   # as it was measured
                 if confirm_wrong(self.backend, self.renderer, question, code, answer, left())["no"] >= CONFIRM_THRESHOLD:
                     return proposal("contradicted")
             return proposal("unresolved")

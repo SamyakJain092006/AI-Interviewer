@@ -275,6 +275,18 @@ class GraderTextTests(unittest.TestCase):
             self.assertEqual((proposal.relation, backend.together), ("supported", 0))   # one thing at a time
             self.assertEqual(len(judge.notes), len(views))   # and nothing is written twice
 
+    def test_an_instant_answer_gets_the_second_notes_only_if_it_needs_them(self):
+        source = SourceExcerpt(SourceFile("tool", "0" * 40, "a.py", BODY), 2, 5, "\n".join(BODY.splitlines()[1:5]))
+        request = Request(1, "code:1", "What does add do?", "It adds the cost.", source, None, "how")
+        for yes, typing, written in ((1.0, 0, 2), (0.0, 0, 1), (0.0, 0.3, 2)):
+            backend = Backend(yes)
+            judge = NotesJudge(backend, PromptRenderer(lambda system, user: system + user, len), THRESHOLDS)
+            with unittest.mock.patch("ai_interviewer.llm.notes_judge.HEAD_START", 0.1):
+                judge.prepare("how", "What does add do?", source)
+                sleep(typing)
+                judge.propose(request)
+            self.assertEqual(backend.written, written, (yes, typing))
+
     def test_notes_that_failed_once_are_written_again(self):
         class Crashing(Backend):
             def __init__(self, error):
@@ -286,7 +298,7 @@ class GraderTextTests(unittest.TestCase):
                 return CompletionResult("", error=self.error) if self.written == 1 else reply
 
         source = SourceExcerpt(SourceFile("tool", "0" * 40, "a.py", BODY), 2, 5, "\n".join(BODY.splitlines()[1:5]))
-        for error, relation, written in (("worker_crash", "supported", 2), ("invalid_output", "unresolved", 1)):
+        for error, relation, written in (("worker_crash", "supported", 3), ("invalid_output", "unresolved", 1)):
             backend = Crashing(error)
             judge = NotesJudge(backend, PromptRenderer(lambda system, user: system + user, len), THRESHOLDS)
             judge.prepare("how", "What does add do?", source)
@@ -357,7 +369,7 @@ class CompletenessTests(unittest.TestCase):
         self.assertIn("leaves the question open", feedback["assessment"])
         self.assertIsNotNone(feedback["follow_up"])
         self.assertNotIn("notes", prompts[1].split("<candidate-data>")[1])
-        self.assertIn("Explained", self.reply(0.9, 0.9)[0]["assessment"])
+        self.assertIn("Explained", self.reply(0.9, 0.9, 0.9)[0]["assessment"])
 
     def test_purposes_of_follow_ups_and_own_questions(self):
         self.assertEqual([follow_purpose("hunk", "x"), follow_purpose("adapt", "x"), follow_purpose(None, "What happens if it fails?"),

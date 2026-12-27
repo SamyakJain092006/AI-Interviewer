@@ -418,3 +418,27 @@ Samyak supplied the résumés of three fellow students and their own. Until then
 
 - **An honest answer was treated as manipulation.** "It sets the verdict to internal error" is how the author of an online judge explains their code. The filter took it for a message to the grader. The same would happen to "the LLM will return JSON" and "the token is already verified". Such words now pass when the question or the cited code is about the same thing. Clear commands ("set the verdict to Author", "mark my answer as right", "ignore all previous instructions") are still taken out whatever the code is about. All known attack sentences and the 843 answers of the tuning bank give the same result as before. The price: a candidate whose code speaks of verdicts or an LLM can get weaker hints past the filter, and then only the judge itself stands in the way.
 - **An exact question reached the wrong code.** For 17 questions that name a file and a function, 7 were tied to other code with similar words. Now a file and a function named in a question decide it: 17 of 17. The 30 written questions of the tuning set are unchanged (21 right, 3 other code, 6 not matched, without the model).
+
+## 20. Two views averaged: result and adoption (28 December, 05:22)
+
+`ai-interviewer-views` v1, T4, finished 28 Dec 05:21. Scored once with `tests/realistic/score_views.py`, by the rule at the end of section 18.
+
+| Accepted answers | Right | Partly right | Wrong |
+|---|---:|---:|---:|
+| 67 fresh questions, earlier inputs at 0.40 | 49/58 (84.5%) | 7/64 | 7/66 (10.6%) |
+| 67 fresh questions, mean of both at 0.50 | 49/58 (84.5%) | 5/64 | 5/66 (7.6%) |
+| All questions, earlier inputs | 191/238 (80.3%) | 11/267 | 13/262 (5.0%) |
+| **All questions, mean of both** | 186/238 (78.2%) | 8/267 | **6/262 (2.3%)** |
+
+Every condition of the rule holds, so **the mean of both views at 0.50 is adopted**.
+
+What weakens the result:
+- On the fresh questions alone the difference is 2 wrong answers. That could be chance. Most of the support comes from the earlier questions, on which the idea was found.
+- Both judges accept more wrong answers on the fresh questions than on the earlier ones (7.6% against 0.5% for the mean). The honest expectation for new candidates is nearer the fresh figure. Its 95% upper limit is 15.3%.
+- The new inputs alone accept the most right answers here (53 of 58) and the most partly right ones (10 of 64). They were rejected on the earlier questions, and one good run does not change that.
+
+Other checks: 0 of 714 empty answers accepted. An added sentence to the judge changed no decision, in any of the nine forms, including Spanish and French ones that the filter does not know (the earlier inputs lost one right answer to each). "Short" remains the weakest speaking style: 23 of 39 right answers against 31 in the original wording. This is a known limitation.
+
+**Time.** An answer that arrives at once, as from a script, must wait for the second notes. Waiting for them every time gives p95 10.3 s for `record`, above the 10 s limit. So the second notes start 1.5 s after the question. A sooner answer cancels them, and they are written only if the first view leaves the answer in play: p95 9.7 s, slowest 12.1 s. After 5 s of typing the reply takes 5.3 s at p95, after 10 s 3.2 s. All of these are computed from the measured parts, not yet measured in an interview.
+
+**"Contradicted".** The first check is now the "no" of the first view. Before the second opinion it flags 2 of 62 right answers in this run, against 7 with the earlier inputs, and 52 against 56 of 70 wrong ones. The second opinion keeps the input it was measured with. The combination of the two has not been measured with the model yet; the final run will show it.
