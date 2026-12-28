@@ -35,7 +35,7 @@ Items 1–4 (unseen repositories, realistic interviews, hostile input, ablation)
 - The brief states whose commits the history holds. "Not Author" still needs two admissions.
 - New judge `ai_interviewer/llm/notes_judge.py`: notes from the code when a question is asked, then a comparison. Thresholds are placeholders (0.5).
 - The hand-written rules for two samples are off when the notes judge runs (the kit forbids depending on the samples).
-- Local commit 5de154f on branch `submission-prep` in `.git-metadata`. Not pushed.
+- Local commit e09d0c1 on branch `submission-prep` in `.git-metadata`. Not pushed.
 
 ## Judge tuning
 - Tuning: `bank-v3.json` with `blind-v3.jsonl` (654 answers). Sealed test: `bank-unseen-full.json` with `labels-unseen/blind.jsonl` (537 answers); score it once, after `THRESHOLDS` and `CLAIM_THRESHOLD` are frozen.
