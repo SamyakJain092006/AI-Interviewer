@@ -459,3 +459,14 @@ Why: the time for the notes is almost only their length, about 1.6 s per 100 cha
 - the shorter notes are the beginning of the longer ones in all 32 cases,
 - the partly right and wrong answers accepted do not increase, and
 - at most one right answer fewer is accepted.
+
+**The same eight interviews with the adopted judge** (`ai-interviewer-real` v2, finished 28 Dec 06:05). All exit 0, valid, no problems or warnings. The outcome of all 68 answers is the same as before. RAM at most 3.06 GB, VRAM 6.38 GB.
+
+| Seconds, instant scripted answers | Median | p95 | Slowest |
+|---|---:|---:|---:|
+| `asked` (first notes) | 5.3 | 9.8 | 11.1 |
+| `record` | 1.7 | **10.5** | 14.1 |
+
+Answers that the first view rejects no longer wait for the second notes: 1 to 3 s instead of 7 to 12. `record` still misses the p95 gate by 0.5 s on these long functions, so the shorter notes are still needed.
+
+Known limitation seen here: an evasive sentence that does not fit the question ("I would measure it first and then add a cache", asked how `SubmitOrder` works) was once called a conflict with the code. "Not confirmed" would be fairer.
