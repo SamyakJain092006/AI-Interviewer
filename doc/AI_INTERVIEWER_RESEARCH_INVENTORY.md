@@ -256,7 +256,7 @@ For the judge, first-function, speed and notes-length comparisons the decision r
 ## H. Open items (not yet evidence)
 
 - Human spot-check of AI labels (`runs/spot-check/spot-check.md`): needed before citing any AI-drafted label as ground truth.
-- "Author" was reached for 4 of 6 samples with right answers and for none of the 7 unseen candidates. Why each unseen one stays "Inconclusive" has not been written up.
+- "Author" was reached for 4 of 6 samples with right answers and for none of the 7 unseen candidates. Reading the reports explains it: six of them hold projects whose licence, package file or commits name someone else, and unseen_07 is a three-line script. "Inconclusive" is the intended result there. The gap is in the test: no unseen candidate is a genuine author of a substantial project, so "Author" on new repositories is not shown.
 - No person has answered real questions in a recorded test yet. All answers were written by a model.
 - Questions about parts of long functions: only 3 in the sealed set.
 - Ranking weights (1, ½, 0) are policy values with no adjudicated pairs.

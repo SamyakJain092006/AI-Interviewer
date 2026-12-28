@@ -515,7 +515,7 @@ What this supports, and what it does not:
 **Whole system in the same run**
 - Contract: 18 runs through the last cell, exit 0, no problems; the repeated interview is identical.
 - Hostile cases with the model: 38 of 38.
-- 74 scripted interviews, no harness problem. "Author" only for right answers (4 of 13, all on the sample candidates). No interview with wrong, partly right or vague answers ends in "Author". All seven unseen candidates stay "Inconclusive" even with right answers.
+- 74 scripted interviews, no harness problem. "Author" only for right answers (4 of 13, all on the sample candidates). No interview with wrong, partly right or vague answers ends in "Author". All seven unseen candidates stay "Inconclusive" even with right answers. Reading the reports explains it: six of them hold projects whose licence, package file or commits name someone else, and unseen_07 is a three-line script. "Inconclusive" is the intended result there. The gap is in the test: no unseen candidate is a genuine author of a substantial project, so "Author" on new repositories is not shown.
 - Résumé claims by the model: 14 of 43 true claims confirmed, 2 of 43 changed ones wrongly confirmed, and 2 of 12 claims labelled as contradicted were confirmed.
 - An interviewer's own question matched to the right code: 25 of 30 (samples), 33 of 50 (unseen). Off-topic questions: 26 of 26 left without code.
 
