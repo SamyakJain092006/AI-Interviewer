@@ -118,7 +118,9 @@ COVERS_THRESHOLD = 0.50    # measured in ai-interviewer-lab v1
 # 6 of 262 wrong answers accepted against 13 with "excerpt" alone at 0.40 (sections 18 and 20 of the night research note).
 VIEWS = ("file", "excerpt")
 HEAD_START = 1.5           # seconds: an answer that comes sooner is a script, and gets the second notes only if it needs them
-SECOND_VIEW_FROM = 0.02    # below this in the first view, the second one changed no decision on the tuning answers
+# Outside this range of the first view the second one is not asked: of 843 stored answers that changed two, both right ones
+# that are now accepted (section 21 of the note).
+SECOND_VIEW_FROM, SECOND_VIEW_BELOW = 0.02, 0.95
 
 
 def shown_code(source) -> str:
@@ -314,7 +316,8 @@ class NotesJudge:
                 complete = covers_question(self.backend, self.renderer, request.purpose, request.question, answer, left())
                 if complete["yes"] < COVERS_THRESHOLD:   # it earns nothing whatever another view says
                     return proposal("incomplete" if found["yes"] >= support else "unresolved")
-                seen = [found, *(check(name) or {"yes": 0.0} for name in others)]
+                asked = others if found["yes"] < SECOND_VIEW_BELOW else ()
+                seen = [found, *(check(name) or {"yes": 0.0} for name in asked)]
                 if sum(each["yes"] for each in seen) / len(seen) >= support:
                     return proposal("supported")
             if found["no"] >= against:

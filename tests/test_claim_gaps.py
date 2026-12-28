@@ -266,7 +266,7 @@ class GraderTextTests(unittest.TestCase):
 
         source = SourceExcerpt(SourceFile("tool", "0" * 40, "a.py", BODY), 2, 5, "\n".join(BODY.splitlines()[1:5]))
         for views in (("excerpt",), ("file", "excerpt")):
-            backend = Slow(1.0)
+            backend = Slow(0.9)
             judge = NotesJudge(backend, PromptRenderer(lambda system, user: system + user, len), THRESHOLDS, views)
             began = monotonic()
             judge.prepare("how", "What does add do?", source)
@@ -278,7 +278,7 @@ class GraderTextTests(unittest.TestCase):
     def test_an_instant_answer_gets_the_second_notes_only_if_it_needs_them(self):
         source = SourceExcerpt(SourceFile("tool", "0" * 40, "a.py", BODY), 2, 5, "\n".join(BODY.splitlines()[1:5]))
         request = Request(1, "code:1", "What does add do?", "It adds the cost.", source, None, "how")
-        for yes, typing, written in ((1.0, 0, 2), (0.0, 0, 1), (0.0, 0.3, 2)):
+        for yes, typing, written in ((0.9, 0, 2), (0.97, 0, 1), (0.0, 0, 1), (0.0, 0.3, 2)):
             backend = Backend(yes)
             judge = NotesJudge(backend, PromptRenderer(lambda system, user: system + user, len), THRESHOLDS)
             with unittest.mock.patch("ai_interviewer.llm.notes_judge.HEAD_START", 0.1):
@@ -298,7 +298,7 @@ class GraderTextTests(unittest.TestCase):
                 return CompletionResult("", error=self.error) if self.written == 1 else reply
 
         source = SourceExcerpt(SourceFile("tool", "0" * 40, "a.py", BODY), 2, 5, "\n".join(BODY.splitlines()[1:5]))
-        for error, relation, written in (("worker_crash", "supported", 3), ("invalid_output", "unresolved", 1)):
+        for error, relation, written in (("worker_crash", "supported", 2), ("invalid_output", "unresolved", 1)):
             backend = Crashing(error)
             judge = NotesJudge(backend, PromptRenderer(lambda system, user: system + user, len), THRESHOLDS)
             judge.prepare("how", "What does add do?", source)
@@ -350,7 +350,7 @@ class CompletenessTests(unittest.TestCase):
         self.assertIn("a.py", view("file", "case", "Q", source)[2])
         self.assertEqual(view("excerpt", "next", "Early? Follow-up question: Late?", source), ("how", "Late?", "    return x"))
         # first view, completeness, second view
-        for yes, relation, calls in (((0.9, 1.0, 0.2), "supported", 3), ((0.6, 1.0, 0.3), "unresolved", 3),
+        for yes, relation, calls in (((0.9, 1.0, 0.2), "supported", 3), ((0.95, 1.0), "supported", 2), ((0.6, 1.0, 0.3), "unresolved", 3),
                                      ((0.01,), "unresolved", 1), ((0.9, 0.1), "incomplete", 2), ((0.1, 0.1), "unresolved", 2)):
             class Steps(Backend):
                 def choice_probs(self, prompt, prefix, choices, *, deadline_s=19):
