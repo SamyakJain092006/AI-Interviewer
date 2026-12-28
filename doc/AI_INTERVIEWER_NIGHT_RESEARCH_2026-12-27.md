@@ -442,3 +442,20 @@ Other checks: 0 of 714 empty answers accepted. An added sentence to the judge ch
 **Time.** An answer that arrives at once, as from a script, must wait for the second notes. Waiting for them every time gives p95 10.3 s for `record`, above the 10 s limit. So the second notes start 1.5 s after the question. A sooner answer cancels them, and they are written only if the first view leaves the answer in play: p95 9.7 s, slowest 12.1 s. After 5 s of typing the reply takes 5.3 s at p95, after 10 s 3.2 s. All of these are computed from the measured parts, not yet measured in an interview.
 
 **"Contradicted".** The first check is now the "no" of the first view. Before the second opinion it flags 2 of 62 right answers in this run, against 7 with the earlier inputs, and 52 against 56 of 70 wrong ones. The second opinion keeps the input it was measured with. The combination of the two has not been measured with the model yet; the final run will show it.
+
+## 21. Whole interviews on the four real résumés with the real judge (28 December, 05:41)
+
+`ai-interviewer-real` v1, T4, with the earlier judge ("excerpt" at 0.40) and notes written in the background. Eight interviews (four people, both modes), scripted answers without any typing time.
+
+- All eight exit 0, valid, no harness problem or warning. Peak memory 2.29 GB RAM and 6.38 GB VRAM. `start` takes at most 13.4 s of the 600 allowed.
+- All 17 written answers about parts of long functions were confirmed in the interviews. Filler answers were never confirmed, and "I don't remember" was recorded as no answer.
+- Separately, 17 questions with a right, a partly right and a wrong answer each. The mean of both views accepts 17 of 17, 0 of 17 and 0 of 17. The answers and labels are my own (written by the assistant), so this is a check that long functions work, not an accuracy figure.
+- **The time gate is missed here.** `record` takes 7.0 s at the median, 11.9 s at p95 and 13.0 s at most over 68 answers. The harness allows 20 s, but the project's own gate is p95 at most 10 s.
+
+Why: the time for the notes is almost only their length, about 1.6 s per 100 characters, and 0.3 s per 1,000 characters of code. The slowest notes reach the limit of 600 characters and are cut there in the middle of a sentence.
+
+**Test of a shorter limit, rule written before the run** (`ai-interviewer-cap`, `tests/realistic/probe_cap.py`). A limit of 480 characters. Only notes above it can change: 32 of 390 stored ones, each with a right, a partly right and a wrong answer. A view accepts an answer at a yes of 0.50. The limit is adopted if
+
+- the shorter notes are the beginning of the longer ones in all 32 cases,
+- the partly right and wrong answers accepted do not increase, and
+- at most one right answer fewer is accepted.
