@@ -11,7 +11,7 @@ This notebook interviews you about your own projects: {repos}.
 - There are at most 10 questions. The system can stop earlier when it has enough evidence.
 - After each question the answer box takes about 5 to 10 seconds to appear. The system is reading that code. After your answer, the feedback usually comes within 5 seconds.
 - Answer in your own words. Short answers and imperfect English are fine: it compares what you say with your code.
-- "Not confirmed" is not a mark against you. The system prefers to say nothing over a wrong accusation, and it misses about one right answer in five.
+- "Not confirmed" is not a mark against you. The system prefers to say nothing over a wrong accusation, and on projects it had never seen it missed about one right answer in three.
 - `/notes` shows the live notes and `/end` finishes with the report.
 
 **Reading the results**

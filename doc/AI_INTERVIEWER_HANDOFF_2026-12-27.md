@@ -2,7 +2,14 @@
 
 Read with `doc/AI_INTERVIEWER_UNSEEN_AND_REALISTIC.md` (results so far) and `vendor/AI Interviewer Problem Statement.pdf`.
 
-## State at 22:13 IST (newest, replaces "Judge tuning" and "Next steps" below)
+## State on 28 December, 10:30 IST (newest, replaces everything below)
+
+- **The system is frozen.** The sealed set was scored once (`ai-interviewer-verify` v2; night research, section 22). Do not change `ai_interviewer/` because of that result. The code in the notebooks is the code that was tested (adapter manifest `7047cae4…`).
+- Pushed to GitHub `main` with Samyak's approval.
+- `ai-interviewer-final` v4 and the private practice notebooks v5 were pushed on 28 December; the run log has their results.
+- Open for Samyak: `RESEARCH.md` and `SOLUTION.md` (only Samyak writes them); sharing the notebook and its private inputs with the judges; a spot-check of the labels; the size of `doc/`; rotating the Kaggle keys.
+
+## State at 22:13 IST, 27 December (replaces "Judge tuning" and "Next steps" below)
 
 Record of tonight: `doc/AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md` (sections 1 to 16). Samyak asked at about 19:30 for improvements and research through the night, with one notebook kept ready for manual tests (`ai-interviewer-try`).
 

@@ -488,3 +488,44 @@ No decision changed in 96 answers, and the notes took 9.4 s instead of 11.6 s at
 **The final run was about to score the wrong judge.** Its step for the sealed set still used the earlier single view. It now builds the same request as an interview and takes the decision of the submitted class (`tests/realistic/probe_final.py`), and the reading is fixed in `tests/realistic/score_final.py`, both written before the run. All 547 stored questions reach the judge exactly as stored.
 
 16 questions that the system now asks had no answers in the banks (4 tuning, 12 sealed, 8 of these about parts of long functions). Answers and blind labels were written by Codex in the same way as before, and neither was opened.
+
+## 22. Final verification: the one scoring of the sealed set (28 December, finished 10:14)
+
+`ai-interviewer-verify` v2, T4, Internet Off, frozen settings. The sealed set was scored once, read as section 13 says. The system does not change after this.
+
+**Main result** (224 questions that the final system asks or that an interviewer could ask on their own, labels agree):
+
+| Answer | Accepted | Called wrong | Leaves the question open | Not confirmed |
+|---|---:|---:|---:|---:|
+| right | **131/204 (64%, 57 to 70)** | 3 (1%) | 1 | 69 (34%) |
+| partly right | 3/217 (1%, 0 to 4) | 1 | 14 (6%) | 199 (92%) |
+| wrong | **8/214 (4%, 2 to 7)** | 57 (27%) | 0 | 149 (70%) |
+
+Wrong answers accepted: at most 6.6% (95%, one-sided). 58 of 834 answers are left out because the two labels disagree. With the intended labels on all 278 questions: right 179/278 (64%), partly right 5/278, wrong 11/278 (4%).
+
+**Against the tuning set** (218 questions, same run): right 148/186 (80%), partly right 5/210 (2%), wrong 6/207 (3%).
+
+What this supports, and what it does not:
+- Accepting wrong or partly right answers stays rare on projects that were never used for tuning.
+- Accepting right answers does **not** carry over fully: 64% against 80%. The tuning figure is too optimistic. The sealed figure is the one to report.
+- Weakest on the sealed set: an interviewer's own questions 21/50, "case" questions 31/65, "adapt" 2/9, "next" 0/8. Strongest: "how" 73/90, job fit 33/39.
+- Only four kinds of answers per question, written by a model and labelled by a second model. No person has checked a sample yet. The unseen projects are seven.
+- Questions about parts of long functions: only 3 sealed questions, too few to say anything.
+
+**Whole system in the same run**
+- Contract: 18 runs through the last cell, exit 0, no problems; the repeated interview is identical.
+- Hostile cases with the model: 38 of 38.
+- 74 scripted interviews, no harness problem. "Author" only for right answers (4 of 13, all on the sample candidates). No interview with wrong, partly right or vague answers ends in "Author". All seven unseen candidates stay "Inconclusive" even with right answers.
+- Résumé claims by the model: 14 of 43 true claims confirmed, 2 of 43 changed ones wrongly confirmed, and 2 of 12 claims labelled as contradicted were confirmed.
+- An interviewer's own question matched to the right code: 25 of 30 (samples), 33 of 50 (unseen). Off-topic questions: 26 of 26 left without code.
+
+**Time**, instant scripted answers:
+
+| Runs | `asked` p95 / slowest | `record` p95 / slowest |
+|---|---:|---:|
+| Contract (17 interviews) | 8.6 / 9.7 | 2.2 / 10.2 |
+| Interviews, samples (36) | 7.5 / 10.4 | 8.7 / 12.5 |
+| Interviews, unseen (38) | 6.6 / 9.1 | 7.8 / 10.9 |
+| Hostile (38) | 6.8 / 8.9 | 2.7 / 9.0 |
+
+The gate (p95 at most 10 s, always under 20 s) holds in all four groups. It was missed at 10.5 s on the real résumés before the last speed change (section 21); that set was not measured again. `start` takes at most 19.5 s. RAM at most 3.07 GB, VRAM 6.37 GB. The scoring step of the sealed set shows p95 14.4 s, because there both notes are written inside the measured time.

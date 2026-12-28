@@ -32,8 +32,8 @@ for name, row in interviews.items():
 slowest = max(entry["max_seconds"] for row in runs.values() for name, entry in row["latency"]["methods"].items() if name not in {"start", "rank"})
 starts = [row["latency"]["start_seconds"] for row in interviews.values()]
 lines += ["", f"- Limits: preparation 600 s, every other call 20 s. Longest preparation here: {max(starts):.1f} s. Slowest other call: {slowest:.2f} s.",
-          "- The model writes its notes in the `asked` call, while the candidate is still answering, so the interviewer waits only "
-          "for the last column of times.",
+          "- The model writes its first notes about the code in the `asked` call. With the kit's harness the answer box appears after "
+          "that call, so a person waits for both columns: once before typing and once after the answer.",
           "- `candidate_0N` are the kit's samples. `unseen_0N` are our own test candidates, including Flask and Gson.",
           "- RAM is the whole process tree with the notebook kernel. VRAM is the device total from `nvidia-smi`, sampled every 0.25 s."]
 Path(__file__).resolve().parents[1].joinpath("doc/LATENCY_REPORT.md").write_text("\n".join(lines) + "\n")
