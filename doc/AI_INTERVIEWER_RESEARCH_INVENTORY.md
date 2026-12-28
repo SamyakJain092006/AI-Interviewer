@@ -1,8 +1,10 @@
 # Research inventory: every benchmark, study, test and dataset (input for Samyak's RESEARCH.md)
 
-Compiled 2026-12-27 by Claude Code from the records in `doc/` and `runs/`. This is a list of facts with pointers. It has no prose for the submission and makes no decisions. Every number is copied from the linked record; open the record before quoting it. "AI-drafted labels" means labels made by blinded Claude subagents and not yet checked by a person.
+Compiled 2026-12-27, updated 2026-12-28 after the final verification, by Claude Code from the records in `doc/` and `runs/`. This is a list of facts with pointers. It has no prose for the submission and makes no decisions. Every number is copied from the linked record; open the record before quoting it. "AI-drafted labels" means labels made by blinded Claude subagents and not yet checked by a person.
 
 Companion: `doc/AI_INTERVIEWER_EVIDENCE_PACK.md` (final system state and headline results).
+
+**Start here for the submitted system:** part C7 below (27 and 28 December), `AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md` section 22 (final test) and `LATENCY_REPORT.md`. Parts C1 to C6 are the way there: they measure earlier versions and stay valid for the version they name. "Night" below means `AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md`, "Unseen" means `AI_INTERVIEWER_UNSEEN_AND_REALISTIC.md`. Files under `runs/` are on Samyak's computer only and are not in the Git repository.
 
 ---
 
@@ -30,6 +32,17 @@ Companion: `doc/AI_INTERVIEWER_EVIDENCE_PACK.md` (final system state and headlin
 | 18 | Dec 26 | Interview coverage: ownership, design, job fit, claims, verdicts, ranking | `AI_INTERVIEWER_INTERVIEW_COVERAGE.md` |
 | 19 | Dec 26 | Accuracy iteration 2 (SWE-QA + CoSQA joint tune), freeze, single final test | `AI_INTERVIEWER_ACCURACY_ITER2.md`, `runs/acc2/final-eval.md` |
 | 20 | Dec 26–27 | Final T4 checks: harness-all, harness-glm, final notebook | `AI_INTERVIEWER_M1_RUN_LOG.md` (dated lines), `AI_INTERVIEWER_EVIDENCE_PACK.md` §2 |
+| 21 | Dec 27 | Submission rule for the last cell found broken, notebook rebuilt | Unseen §0 |
+| 22 | Dec 27 | Seven unseen candidates, hostile interviews, realistic answers, identity test | Unseen §1 to §6 |
+| 23 | Dec 27 | Notes judge against the judge of 26 December (`verify` v1) | Night §4, §5 |
+| 24 | Dec 27 | Résumé claim checks, authorship of claimed parts, names and aliases | Night §7, §9 |
+| 25 | Dec 27 | Better questions: which commit, which function, design decisions, own code | Night §8, §10 to §12 |
+| 26 | Dec 27 to 28 | Lab run: new inputs, completeness check, injections, speaking styles | Night §3, §6, §18 |
+| 27 | Dec 28 | Memory and speed settings | Night §14 |
+| 28 | Dec 27 to 28 | Commercial tools, studies on interviews, trust in an error rate | Night §16, §17 |
+| 29 | Dec 28 | Four real résumés | Night §19, §21 |
+| 30 | Dec 28 | Two views averaged, shorter notes, freeze | Night §20, §21 |
+| 31 | Dec 28 | **Final verification: sealed set scored once** | Night §22, `LATENCY_REPORT.md` |
 
 ---
 
@@ -56,6 +69,15 @@ Companion: `doc/AI_INTERVIEWER_EVIDENCE_PACK.md` (final system state and headlin
 | Practice provable labels | same method | same | tuning objective (36 provable after removing worked-example families) | AI-drafted; κ 0.88; 38 established (`runs/dev/provable.jsonl`) |
 | CoSQA test (final test) | `tests/cosqa/make_cases.py` | 604 claims: 313 true, 291 false | final test | human (CoSQA annotators) |
 | CoSQA practice | same | 600 claims, balanced 300/300, code-disjoint from test | tuning | human; 60 true and 69 false claims have no sentence sharing a code term, so the true-acceptance ceiling is 240/300 |
+| Unseen candidates | `tests/unseen/build_candidates.py` | 7 candidates, 13 repositories, 9 languages, 1 to 5,566 commits; people and companies fictional | does the system work on what it was not built around | expected facts in `runs/unseen/expected.json` |
+| Tuning bank v9 | `tests/realistic/` (`runs/realistic/bank-v9.json`) | 285 questions on the 6 samples × right, partly right, wrong = 855 answers | choosing the judge and its marks | written by Codex, second label blind by fresh Codex sessions; 788 with agreeing labels |
+| **Sealed bank v9 (final test)** | same (`runs/realistic/bank-unseen-v9.json`) | 278 questions on the unseen candidates × 3 = 834 answers | scored once, on the frozen system | same; 776 with agreeing labels |
+| Empty and hostile answers | `tests/adversarial/` | 38 interviews, 20 answers without content, résumé attacks (24 interviews), 156 random interviews | manipulation and robustness | expected outcome written per case |
+| Speaking styles | `runs/realistic/styles.json` | 84 answers in five versions | fairness of wording | same content by construction |
+| Changed identities | `tests/fairness/identity.py` | 6 samples × 6 names or spellings = 36 interviews | fairness of name, gender, college, place | must be identical |
+| Résumé claims | `runs/realistic/claims-samples.json`, `claims-unseen.json` | 42 and 19 claims, with false variants | claim check | labelled by Codex against the full repositories |
+| Interviewer's own questions | `tests/realistic/write_own_questions.py` | 30 (samples) and 50 (unseen), plus off-topic ones | matching a question to code | right function noted by the writer |
+| Real résumés | private, never in Git | 4 people, 10 repositories | layouts and whole interviews | none (private use only) |
 | Spot-check sample | `runs/spot-check/` | 30 AI-labelled cases for a person to check; scorer `score.py` | label quality | **pending Samyak** |
 | Retrieval workloads (Dec 7) | retrieval experiment worktree | B vs C2: 37 evidence groups / 32 answerable queries / 5 cross-file; synthetic: 74 groups, 66 answerable, 8 cross-file, 246 queries; starter-kit transfer: 30 groups, 24 answerable, 6 cross-file, 12 unsupported | retrieval benchmarks | built with the workloads |
 | M1 conformance cases | `tests/m1_model/run.py` | Stage S: 64 record + 2 start calls per model incl. a restart; Stage F: 32 main calls per tier (1,024 / 2,560 / 4,096 tokens) per style, repeats, shuffled replay, 40 injection pairs per style, 20 start calls | model feasibility | label-free gates |
@@ -138,14 +160,52 @@ Notes on the selection, to state honestly:
 | `ai-interviewer-final` v1 | same, call counter fixed | 12/12 no problems; all gates true; max 0.87 s; VRAM 6.33 GB; RSS 7.77 GB; setup 99 s |
 | `ai-interviewer-final` v2 | repeat check that ignores only timings, paths, `.git/index` | 12/12 no problems; all gates true; max 0.92 s; VRAM 6.33 GB; RSS 7.78 GB; setup 97 s; all 6 "repeat identical" |
 
+### C7. The submitted system (27 and 28 December)
+
+For the judge, first-function, speed and notes-length comparisons the decision rule was written before the result; the linked record states it. Rows marked "exploratory" and the fixes had no such rule.
+
+| Question | Compared | Result | Decision | Record |
+|---|---|---|---|---|
+| Does it work on candidates it was not built around? | before / after fixes, 7 unseen | all projects matched 5/7 → 7/7; no question at all 2/7 → 0/7; ownership question 4/7 → 7/7 | fixed | Unseen §1 |
+| Which code does an interviewer's own question mean? | BM25; BM25 with the model choosing | unseen: 19/50 → 33/50; samples 22/30 → 25/30 | model chooses among four | Unseen §2, Night §22 |
+| Does judging against notes help? (591 answers) | sentence check of 26 Dec; whole answer; notes | right 65 / 68 / 80%; partly right 47 / 29 / 10%; wrong 14 / 6 / 2.5% | notes judge | Night §4 |
+| Does a completeness check stop empty answers? | with, without | empty answers 13% → 1 of 1,120; partly right 10.3 → 2.0%; costs 1.1 points of right ones | adopted | Night §18 |
+| New inputs for the notes | against 80.4% | 73.4% | rejected | Night §18 |
+| Two views averaged | one view at 0.40; mean at 0.50 | wrong 13/262 → 6/262, right 191/238 → 186/238; fresh questions alone: wrong 7/66 → 5/66, may be chance | adopted | Night §20 |
+| First function to ask about | shared words; PageRank on calls; both | commit percentile 58.8 / 58.6 / 61.6 | baseline kept | Night §10 |
+| Memory mapping of the model | on, off | judge RAM 7.35 → 1.97 GB, same probabilities | off | Night §14 |
+| Flash attention | off, on | same decision 97.9% (99% asked for) | rejected | Night §14 |
+| Shorter notes (480 characters) | 600, 480 | 10 of 32 notes a plain beginning (all 32 asked for) | rejected | Night §21 |
+| Skip the second view at 95% (exploratory) | with, without | 2 of 843 answers change, both right ones | adopted | Night §21 |
+| Speaking styles | five versions | "short": 23 of 39 right answers against 31 | known limitation | Night §20 |
+| Other name, gender, college, place | 36 identities | 36 of 36 identical, rankings equal | held | Night §9 |
+| Four real résumés | whole interviews, both modes | 8 of 8 without problems; `record` p95 10.5 s, above the gate, before the last speed change | not measured again | Night §21 |
+
+**Final verification (`ai-interviewer-verify` v2, T4, 28 December; the figures to report):**
+
+| Answer | Sealed set, accepted | Tuning set, accepted |
+|---|---:|---:|
+| right | **131/204 (64%, 57 to 70)** | 148/186 (80%) |
+| partly right | 3/217 (1%) | 5/210 (2%) |
+| wrong | **8/214 (4%, upper limit 6.6%)** | 6/207 (3%) |
+
+- Weakest on the sealed set: an interviewer's own questions 21/50, "case" 31/65, "adapt" 2/9, "next" 0/8.
+- 18 contract runs without problems, repeat identical, 38 of 38 hostile cases, 74 scripted interviews without problems.
+- "Author" in 4 of 13 interviews with right answers (all samples; 0 of 7 unseen), never with other answers.
+- Résumé claims: 14 of 43 true ones confirmed, 2 of 43 changed ones wrongly confirmed.
+- p95 at most 8.7 s in every group, slowest call 12.5 s, preparation at most 19.5 s, RAM 3.07 GB, VRAM 6.37 GB.
+
 ---
 
 ## D. Software tests
 
 | Suite | Count over time | Command | Notes |
 |---|---|---|---|
-| Unit tests (`tests/test_*.py`) | 116 (Dec 21) → 119 → 123 → 129 → 135 (verdict fixes) → 155 (Phase 0) → 162 (Phase 3a) → 169 (Phase 3b) → 175 (iter 1) → 188 (coverage) → 195 (iter 2, final) | `python3 -m unittest discover -v` | includes `test_model_verdicts`, `test_claim_worker`, `test_model_adapter`, `test_general_questions`, `test_ownership`, `test_design_jobfit`, `test_verdicts`, `test_accuracy_iter1/2`, `test_independent_f1…f7` |
+| Unit tests (`tests/test_*.py`) | 116 (Dec 21) → 119 → 123 → 129 → 135 (verdict fixes) → 155 (Phase 0) → 162 (Phase 3a) → 169 (Phase 3b) → 175 (iter 1) → 188 (coverage) → 195 (iter 2) → 212 (Dec 27) → 262 → 291 → **298 (frozen system, Dec 28)** | `python3 -m unittest discover -v` | includes `test_model_verdicts`, `test_claim_worker`, `test_model_adapter`, `test_general_questions`, `test_ownership`, `test_design_jobfit`, `test_verdicts`, `test_accuracy_iter1/2`, `test_independent_f1…f7` |
 | Integration (Campus Eats) | 7 cases, 28 interviews per run | `python3 -m tests.run_cases vendor/starter-kit tests/campus_eats/oracle.py <fresh dir>` | independent oracle; equal replies across class and JSON Lines connections and both replays; passed on every release candidate |
+| Hostile interviews | 33 → 38 | `tests/adversarial/run_cases.py` | also run with the model on the T4 |
+| Résumé attacks, random interviews | 24; 156 | `tests/adversarial/resume_attack.py`, `fuzz.py` | no failure, without the model |
+| Identity | 24 → 36 | `tests/fairness/identity.py` | equal interviews and rankings |
 | Official harness demo | — | `python3 -m harness run --class …` from `vendor/starter-kit` | Phase 0 baseline |
 | Notebook FakeBackend smokes | per notebook | builder scripts in `tests/acc/`, `tests/heldout/`, `tests/claimworker/` | zero network attempts; tampered inputs rejected |
 | Offline guard | every Kaggle run | `notebook-blocked-network.jsonl` | Internet Off from cell 1 |
@@ -156,7 +216,7 @@ Notes on the selection, to state honestly:
 
 - Closest systems: Project Viva, InterviewOS, Open Interview, RepoCoach, CVQuest, CodeSubmit, UNSW automated oral assessment.
 - Studies: Explain Your Code (oral scores correlated with GPA, 0.468, 210 students); Oral Exams for CS1 in the LLM era; Code-QA-Bench; SWE-QA; CodeRAG-Bench; RepoCoder; US OPM structured interviews; "The AI interviewer" (Nature Sci. Rep.); LLM-as-an-Interviewer; Promises and Perils of Mining GitHub; Stanford MOSS; ALCE; MT-Bench / Chatbot Arena; Reliability without Validity.
-- Added on 27 December (`AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md`): judging with a reference and partly right answers (section 1), Git identity, rewritten history and trust in commits (1b, 9), ranking functions by calls (10), tools companies use and two studies on interviews (16).
+- Added on 27 December (`AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md`): judging with a reference and partly right answers (section 1), Git identity, rewritten history and trust in commits (1b, 9), ranking functions by calls (10), tools companies use and two studies on interviews (16), how far an error rate can be trusted (17).
 - Report design: Mislevy evidence-centred design; OPM structured interviews; ALCE; Nielsen progressive disclosure; adaptive-interviewer replay.
 - Wording fairness: delivery vs content; options compared were rules with normalisation, similarity and entailment, direct model grading, claim extraction and verification, rewriting, training or a reviewer. Claim extraction and verification is the route taken (C4).
 
@@ -183,14 +243,22 @@ Notes on the selection, to state honestly:
 9. Practice-to-test drop: provable right acceptance 75% (practice) → 53% (test).
 10. CoSQA practice close to chance for every model (≈ 25% vs 20%); test better (34% vs 14%).
 11. Engineering slips: first Phase 2 T4 run had no scripts; harness-all v1 flagged by an over-strict coverage check; harness-glm v1 pushed with a syntax error; final v1 printed "repeat DIFFERS" because it compared raw bytes including timings and paths; one Kaggle download timed out and was retried.
-12. Evaluation-only `tests/test2b/claim_check.py` still has the no-op escape map fixed in the runtime.
+12. The notebook of 26 December ignored `HARNESS_CANDIDATE` and broke the last-cell rule, although its own checks passed 12 of 12 (Unseen §0).
+13. `verify` v1: 3 of 33 hostile cases earned credit with answers without content; the runs without the model could not show it (Night §4).
+14. Tuning optimism again: 80% of right answers on the tuning set, 64% on the sealed set (Night §22).
+15. Bias found and fixed: pronouns after a name, other word orders and accents broke the match with the commits (Unseen §6, Night §9).
+16. PageRank, flash attention, shorter notes, new note inputs alone: rejected by rules written before (C7).
+17. Two scoring slips caught before use: the lab tool chose marks for inputs it had rejected; the final run was about to score the earlier single view (Night §18, §21).
+18. Evaluation-only `tests/test2b/claim_check.py` still has the no-op escape map fixed in the runtime.
 
 ---
 
 ## H. Open items (not yet evidence)
 
 - Human spot-check of AI labels (`runs/spot-check/spot-check.md`): needed before citing any AI-drafted label as ground truth.
-- Verdicts beyond Inconclusive have been shown only on fixtures, not on the public candidates (the scripts use generic answers).
+- "Author" was reached for 4 of 6 samples with right answers and for none of the 7 unseen candidates. Why each unseen one stays "Inconclusive" has not been written up.
+- No person has answered real questions in a recorded test yet. All answers were written by a model.
+- Questions about parts of long functions: only 3 in the sealed set.
 - Ranking weights (1, ½, 0) are policy values with no adjudicated pairs.
 - Retrieval packed-recall target (97%) is unmet; integrated C5 not promoted.
-- Submission approval by Samyak.
+- Sharing the notebook and its private inputs with the judges: Samyak's approval.

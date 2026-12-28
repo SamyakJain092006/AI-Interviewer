@@ -75,7 +75,7 @@ Designs compared (`tests/realistic/judges.py`): one sentence at a time (`whole`,
 
 Implementation: `ai_interviewer/llm/notes_judge.py`. Notes are written in the `asked` call, while the candidate answers. Separate instructions for how, what, change, why and adapt.
 
-Tuning set: 184 suggested questions and 30 of the interviewer's own on the six samples, three answers each. Labels: 654 answers, blind (`runs/realistic/blind-v3.jsonl`). Sealed test: 129 suggested and 50 own questions on five unseen candidates, 537 answers, agreement 95.3%, kappa 0.932. Not scored yet.
+Tuning set: 184 suggested questions and 30 of the interviewer's own on the six samples, three answers each. Labels: 654 answers, blind (`runs/realistic/blind-v3.jsonl`). Sealed test: 129 suggested and 50 own questions on five unseen candidates, 537 answers, agreement 95.3%, kappa 0.932. It grew to 278 questions and was scored once on 28 December (section 8).
 
 CPU result on 12 tuning questions of each kind, answers with agreeing labels, pass mark 0.4 (`runs/realistic/probe3-cpu.jsonl`):
 
@@ -102,5 +102,7 @@ CPU result on 12 tuning questions of each kind, answers with agreeing labels, pa
 - New check during `start`: the three best-matching functions for each claim, then one model call. A model "no" is never used against a candidate. Pass mark to be tuned on the samples' claims and their false variants.
 
 ## 8. T4 results
+
+**Final run, 28 December** (`ai-interviewer-verify` v2): sealed set right 131/204 (64%), partly right 3/217, wrong 8/214 (4%); all 38 hostile cases hold. See `AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md`, section 22. The run below is the earlier one.
 
 `samyakjain092006/ai-interviewer-verify` v1 (27 December, 16:51 to 19:15 IST) finished every part. On 591 tuning answers the notes judge accepted 80.4% of right, 10.1% of partly right and 2.5% of wrong answers; the judge of 26 December accepted 65%, 47% and 14%. All contract runs passed and repeated identically. Three of 33 hostile cases failed, because an answer without content could earn credit. Details, causes and the changes since: `AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md`, sections 4 to 6.

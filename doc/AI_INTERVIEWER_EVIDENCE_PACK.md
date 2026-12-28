@@ -2,9 +2,16 @@
 
 Started 2026-12-26 by Claude Code. Facts and file pointers only; no prose for the submission documents. Every number below is copied from the linked record; check the record before quoting it.
 
-> **Superseded, 27 December.** Sections 1 to 3 describe the judge and notebook of 26 December. That notebook (`ai-interviewer-final` v1 and v2) broke the submission rule for the last cell and must not be submitted. The current state is in `AI_INTERVIEWER_UNSEEN_AND_REALISTIC.md` and `AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md`. The measurements below stay valid for the version they name.
+## 0. Submitted system (28 December 2026)
 
-## 1. Final system state (2026-12-26)
+- Judge: GLM-4-9B-0414 (Q4_K_M, llama-cpp-python 0.3.37), `ai_interviewer/llm/notes_judge.py`. Two sets of notes from the code, mean yes at least 0.50, completeness check 0.50. Verdicts, levels and ranking follow fixed rules.
+- Notebook: `ai-interviewer-final` v4 (private, Internet Off, adapter manifest `7047cae4…`), run on the T4 on 28 December: exit 0, no problems. The same code as in the final verification.
+- Final test (sealed set, scored once): right answers accepted 131/204 (64%), partly right 3/217 (1%), wrong 8/214 (4%, upper limit 6.6%). Record: `AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md`, section 22.
+- Time and memory: `LATENCY_REPORT.md`. All comparisons: `AI_INTERVIEWER_RESEARCH_INVENTORY.md`, part C7. Requirements: `AI_INTERVIEWER_REQUIREMENT_CHECK_2026-12-28.md`.
+
+> **Sections 1 to 3 are history.** They describe the judge and notebook of 26 December. That notebook (`ai-interviewer-final` v1 and v2) broke the submission rule for the last cell and must not be submitted. The measurements below stay valid for the version they name.
+
+## 1. System state on 2026-12-26 (replaced)
 
 - Runtime: rules decide first (`RuleWorker`); otherwise the sentence-level claim check (`ai_interviewer/llm/claim.py`, `ClaimWorker`) via `HybridWorker` (`ai_interviewer/llm/adapter.py`). A model "supported" stays unconfirmed until a linked follow-up agrees (`Finding.confirmed`, `interviewer.py`).
 - Frozen judge: `CLAIM_CONFIG` in `ai_interviewer/llm/claim.py` = GLM4-9B-0414, `whole` prompt, no examples, at most 3 sentences, `any_yes`, yes ≥ 0.8, no ≥ 0.9, margin off. Backup of the pre-freeze file: `runs/acc2/claim.py.pre-freeze`.
@@ -65,5 +72,5 @@ Known limits to state: provable right acceptance fell from 75% on practice to 53
 ## 6. Open items for Samyak
 
 1. Spot-check the 30 labels in `runs/spot-check/spot-check.md`.
-2. Approve (or not) `ai-interviewer-final` as the submission notebook once its run is recorded here.
+2. Approve sharing `ai-interviewer-final` v4 and its private inputs with the judges.
 3. Rotate all three Kaggle keys after the hackathon.
