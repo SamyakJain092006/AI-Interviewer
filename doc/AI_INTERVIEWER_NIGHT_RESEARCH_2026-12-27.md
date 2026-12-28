@@ -470,3 +470,21 @@ Why: the time for the notes is almost only their length, about 1.6 s per 100 cha
 Answers that the first view rejects no longer wait for the second notes: 1 to 3 s instead of 7 to 12. `record` still misses the p95 gate by 0.5 s on these long functions, so the shorter notes are still needed.
 
 Known limitation seen here: an evasive sentence that does not fit the question ("I would measure it first and then add a cache", asked how `SubmitOrder` works) was once called a conflict with the code. "Not confirmed" would be fairer.
+
+**Result of the shorter limit** (`ai-interviewer-cap` v1, finished 28 Dec 06:26): **not adopted.**
+
+| Condition | Result |
+|---|---|
+| The shorter notes are the beginning of the longer ones in all 32 cases | **Failed: 10 of 32.** Near the limit the model picks other words so that the text fits, sometimes Chinese characters |
+| Partly right and wrong answers accepted do not increase | Held: 3 and 3 before and after |
+| At most one right answer fewer | Held: 29 and 29 |
+
+No decision changed in 96 answers, and the notes took 9.4 s instead of 11.6 s at p95. The first condition was my assumption about how the limit works, and it was wrong. Changing the rule after seeing the result would make the rule worthless, so the limit stays at 600. It could be tested again with a new rule and new questions. The same effect at 600 characters means that about 1 note in 70 already ends in odd words.
+
+**Second view only when it can matter.** If the first view is at least 95% sure of a yes and the answer is complete, the second view is not asked. This was found on stored scores, without a rule written before, so it is exploratory. It is close to an equivalence: of 843 stored answers it changes two, both right answers that are now accepted. About half of the accepted right answers skip the second notes. On the 71 questions of the views run, an instant answer then takes 9.5 s at p95 (computed). On the real résumés it removes one of the four replies above 10 s; the final run measures it.
+
+**Settings are frozen from here** (28 Dec, 06:35). 298 unit tests, integration, hostile 38 of 38, résumé attacks, 36 changed identities and 156 fuzz interviews pass.
+
+**The final run was about to score the wrong judge.** Its step for the sealed set still used the earlier single view. It now builds the same request as an interview and takes the decision of the submitted class (`tests/realistic/probe_final.py`), and the reading is fixed in `tests/realistic/score_final.py`, both written before the run. All 547 stored questions reach the judge exactly as stored.
+
+16 questions that the system now asks had no answers in the banks (4 tuning, 12 sealed, 8 of these about parts of long functions). Answers and blind labels were written by Codex in the same way as before, and neither was opened.

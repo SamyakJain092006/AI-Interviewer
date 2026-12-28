@@ -6,9 +6,11 @@
 At a question: **Enter** asks it, or type your own question. `/notes` shows the live notes and `/end` finishes with the report.
 To start another interview, change the next cell and run it and the last cell again.
 
-**Version of 28 December, 03:15.** Every reply now has a formatted view with tables and labels. The plain text below each box is the same content, printed by the official harness.
+After each question the answer box takes about 5 to 10 seconds to appear, because the system reads that code first. The feedback usually comes within 5 seconds.
 
-On answers from the sample projects the judge accepts about 80% of right, 2% of partly right and 3% of wrong ones. "Not confirmed" for a right answer is therefore normal about one time in five. Very short answers are accepted less often.
+**Version of 28 December, 06:40.** The judge now looks at each answer in two ways and averages them. Every reply has a formatted view with tables and labels. The plain text below each box is the same content, printed by the official harness.
+
+On test answers the judge accepts about 78% of right, 3% of partly right and 2% of wrong ones. On the newest test questions it accepted 8% of the wrong ones, so expect that for a new project. "Not confirmed" for a right answer is therefore normal about one time in five. Very short answers are accepted less often.
 
 Also new: links hidden behind the word "GitHub" in a résumé are found, a project without code gets questions about the résumé, and in copilot mode each question can show the code behind it.
 
