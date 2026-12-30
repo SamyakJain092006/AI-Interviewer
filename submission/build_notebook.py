@@ -136,7 +136,7 @@ RESULTS = {   # as in GUIDE of build_candidate_notebooks.py
     "glm4-9b-0414": {"trial": "", "mark": "40", "rates": "On test answers to the new questions the judge confirmed 85% of right answers, 43% of mostly right ones with "
                      "one wrong detail, 4% of partly right and 4% of wrong ones. One wrong detail can still bring correctness close to 0."},
     "qwen3.5-9b": {"trial": "The model is Qwen 3.5 9B and grades the main idea of an answer. ",
-                   "mark": "68", "rates": "On six projects that were never used before, the judge confirmed 78% of right answers, 38% of mostly right ones with one wrong detail, "
+                   "mark": "68", "rates": "On six projects that were never used before, version 2 of the judge confirmed 78% of right answers, 38% of mostly right ones with one wrong detail, "
                    "4% of partly right and 1% of wrong ones. Short spoken answers are confirmed less often than these written ones."},
 }[MODEL]
 guide = (here / "try_guide.md").read_text()
@@ -147,6 +147,9 @@ cells.append({"cell_type": "code", "metadata": {}, "outputs": [], "execution_cou
               "source": (here / "try_cell.py").read_text().replace("glm4-9b-0414", MODEL).splitlines(keepends=True)})
 cells.append(last)
 write(out / "try", "ai-interviewer-try", enable_gpu=False)
+if not (out / "cases.sha256").exists():   # the notebooks below run our own tests on a data set that is not in the repository
+    print(manifest_sha)
+    raise SystemExit
 del cells[4:6]
 # The same setup and class, then a driver that sets only the harness environment variables.
 set_cell(4, f"CASES_SHA = {(out / 'cases.sha256').read_text()!r}\n" + (here / "verify_cell.py").read_text().replace("glm4-9b-0414", MODEL))

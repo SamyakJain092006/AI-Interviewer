@@ -12,7 +12,7 @@ from tests.m1_model.kaggle.install import check_pins
 from tests.m1_model.kaggle.package_support import stage_artifacts
 
 ROOT = Path(__file__).resolve().parents[1]
-CANDIDATES = json.loads((ROOT / "doc/prompts/M1_MODEL_CANDIDATES.json").read_text())
+CANDIDATES = json.loads((ROOT / "doc/archive/prompts/M1_MODEL_CANDIDATES.json").read_text())
 
 
 def _part(folder, part, models, files=None):

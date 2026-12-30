@@ -177,3 +177,49 @@ On the tuning rows no vague and no wrong proposal reaches 0.6, while many right 
 Adapter manifest ccd12466, T4, second account, the submission notebook with a test in place of its last cell. 24 of 24 harness runs exit 0 and valid (6 samples, 7 unseen, 6 genuine candidates, AI-only, ranking, repeat), the repeated interview identical, one warning (a candidate without code for ten questions). 41 of 41 hostile cases with the model. Preparation at most 33 s, slowest reply 6.3 s, RAM 3.1 GB, VRAM 5.8 GB.
 Simulated candidates with right answers: g1, g2 and g4 "Author", g6 (a classmate's project) "Inconclusive". g3 and g5 are "Inconclusive" here and were "Author" with version 2: their job descriptions are read now, so they get new questions, and the simulated candidate has no written answer for those and says a stock sentence. With wrong answers no one of six is "Author".
 The 688 opened answers, one build earlier (only the mark for proposals and the library check differ): right 86.0%, one wrong detail 51.7%, partly right 0.6%, wrong 2.3%, as before; 124 of 172 wrong and 1 of 172 right answers are called a conflict.
+
+# Version 2.2: faults found by the second independent check (rules written 30 December, 13:15)
+A fresh session read only the problem statement, the code of commit 17b1598 and stored runs. It found 16 problems. The most serious one, a real author called "Not Author", was reproduced before any change.
+
+**Group A, fixed rules without the model.** Each fault gets a test that fails before the change and passes after it. The whole group stays only if:
+1. all unit tests, the integration runs and the 41 hostile cases pass, and the six samples give valid replies in both modes, twice identical;
+2. every confession that counted before still counts when the candidate claims no own work in it, and no answer that claims own work counts as one;
+3. on the 100 stored adverts no fewer give requirements than before, and lines marked "not asked" stay at 10% or less;
+4. on the stored repositories a new or changed statement in a brief is read by hand against the code, and a false one is repaired or the check is taken out.
+
+**Group B, own design questions of the interviewer (needs the model).** Faults: a "why" or "how would you change" question that names its code is judged as "how does it work"; one that names no code is not judged at all.
+Change: the purpose follows the wording of the question, and a question about a change or a reason that no function answers is compared with the code of the last answer in the same project, or else with the way through the project that was asked about.
+Deciding, once: new own questions with right, short, vague and wrong answers about projects of the last sets, not used for this before. It stays if right answers are confirmed at least 10 points more often than with version 2.1, vague and wrong ones at most 5%, and off-topic questions are still not judged in at least 9 of 10 cases.
+
+Note before the run (13:30): a trial without the model showed the wording of the new questions, not the answers. Three wording rules were corrected after it, so the matching of questions is a little easier here than on questions never seen. The answers were not looked at.
+
+**Group C, notes for proposals (needs the model).** The reviewer read seven rejected proposals: the answers were sound and the model's own notes were wrong. The notes are therefore no longer shown to the interviewer for these questions. Compared as input of the grade: the notes of today, notes that state only facts, no notes.
+Tuning: the 128 questions of the earlier tests of proposals (all opened). Chosen: the variant with the most right and short answers among those with at most 2.5% of the vague and wrong ones and 5% of the "describes only" ones, at the mark of 0.40. Another variant than today's has to win by 5 points.
+Deciding, once: the new own questions about a change. It stays if right and short answers together are confirmed at least 5 points more often than with today's notes and vague and wrong ones at most 5%.
+
+**Left as it is:** every listed project has to be confirmed for an overall "Author"; "Not Author" needs an admission; the ownership question shows the change, because testers could not remember a commit from its number and date.
+
+**Result of group B (30 December, 14:28): the rule is not met.** 76 questions about eight projects, version 2.1 against 2.2 on the T4. Right answers confirmed 73.7% against 89.5%, short ones 50.0% against 75.0%, vague ones 1.3% against 3.9%, wrong ones 2.6% in both. But only 13 of 16 off-topic questions stayed unjudged; 9 of 10 was the limit (version 2.1: 16 of 16). The three: "Why do you like programming?", "Why did you choose computer science?", "How would you handle more work than you have time for?". None of the answers got credit or a conflict, but the interviewer was shown scores for them. As it was, group B does not go in.
+
+**One repair, with its own test (rule written 14:40, before the code and before any new question was looked at).** Cause: the way to "what was just discussed" was closed by a list of words about careers, and no such list is ever complete. Change: that way opens only when the question points at the work, with the name of a project, a word such as "it" or "this", or a word for the thing built (project, code, app, design, users, data ...). The list of career words stays as a second check. The change can only leave more questions unjudged, so its effect on the 76 opened questions is counted from the stored run, with every question it closes counted as "not confirmed".
+Deciding, once: the questions of a published list of general interview questions that was not written for this project, at least 40 of them. Left out before the run: those that ask about a project, a program or technology. Each is asked twice, at the start and after an answered question about code. Group B goes in only if at least 90% of these stay unjudged, right answers on the 76 are still confirmed at least 10 points more often than with version 2.1, and vague and wrong ones at most 5%. If not, own questions work as in version 2.1.
+
+**Result of the repair (30 December, 15:10): every part of the rule is met, group B goes in.** 97 questions from the lists of Virginia State University and the University of Tennessee, each asked twice: 192 of 194 stay unjudged (99%), the same as with version 2.1. The other two are "Are you a leader or a follower?", which both versions compare with the candidate's Raft code. On the 76 questions, with every question that the repair could close counted as not confirmed: right answers at least 85%, vague ones 3.9%, wrong ones 2.6%. Limit of this test: only 7 of the 97 are worded as a "why" or a change, the kind that the repair is about.
+
+**Result of group C (30 December, 14:52): the rule is met, proposals are graded without notes.** Confirmed at the mark of 0.40, right and short answers together / vague and wrong ones:
+
+| Notes in the prompt | Tuning (128 questions) | Deciding (24 new questions) |
+|---|---|---|
+| of today | 63.7% / 0.4% | 85.4% / 0.0% |
+| facts only | 64.8% / 0.8% | 85.4% / 2.1% |
+| **none** | **70.3% / 1.6%** | **91.7% / 2.1%** |
+
+No answer that only describes the code passed. The deciding set is small: 91.7% against 85.4% is 44 against 41 of 48 answers. The larger tuning set points the same way.
+
+**Group A (30 December, 16:33): every part of its rule is met.** 401 unit tests, the integration runs and 41 of 41 hostile cases pass; the six samples give valid and identical replies in both modes; 99 of 100 stored adverts give requirements (98 before), lines marked "not asked" 6.0% and 7.4%.
+
+## End to end with version 2.2 (30 December, 16:33)
+Adapter manifest 3d066ef1, T4, the submission notebook with a test in place of its last cell. 24 of 24 harness runs exit 0 and valid, the repeated interview identical, the one known warning (a candidate without code for ten questions). 41 of 41 hostile cases with the model. Preparation at most 33.1 s, slowest reply 6.1 s in the harness runs and 7.0 s with very long answers, RAM 2.4 GB, VRAM 5.8 GB.
+Simulated candidates: right answers give "Author" for g1, g2 and g4; g3, g5 and g6 stay "Inconclusive" as with version 2.1. Wrong answers never give "Author". Two wrong answers about commits are still confirmed (92 and 73 points), the same two as before.
+The 688 opened answers, version 2.1 against 2.2: right 86.0% and 88.4%, one wrong detail 51.7% and 54.1%, partly right 0.6% in both, wrong 2.3% and 2.9% (one answer more); 124 of 172 wrong and 1 of 172 right answers are called a conflict in both.
+37 answers that three testers typed in practice sessions: 36 get the same scores. About half of the right ones are confirmed. This gap to written test answers is the largest known weakness, and version 2.2 does not close it.

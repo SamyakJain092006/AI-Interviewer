@@ -14,7 +14,7 @@ Both general questions point to the same `SourceExcerpt`. Its inclusive span cov
 
 ## Local comparison
 
-Both arms used the official class-mode harness on the same six candidate folders, with model artifacts unset and the same four short answers. Every script question was null, so the harness requested the adapter's suggestion. The baseline started two of six copilot interviews and recorded four turns total. Phase 3a started six of six and recorded 24. The two AI-only runs used the same Phase 3a script and questions. [Script](../runs/phase3a/script.json)
+Both arms used the official class-mode harness on the same six candidate folders, with model artifacts unset and the same four short answers. Every script question was null, so the harness requested the adapter's suggestion. The baseline started two of six copilot interviews and recorded four turns total. Phase 3a started six of six and recorded 24. The two AI-only runs used the same Phase 3a script and questions. [Script](../../runs/phase3a/script.json)
 
 | Candidate | Mode | Baseline suggestions / turns | Phase 3a suggestions / turns | Phase 3a harness | Primary questions in order |
 | --- | --- | --- | --- | --- | --- |
@@ -27,11 +27,11 @@ Both arms used the official class-mode harness on the same six candidate folders
 | 01 | ai_only | — | 4 / 4 | exit 0 | Same questions as copilot |
 | 02 | ai_only | — | 4 / 4 | exit 0 | Same questions as copilot |
 
-Every Phase 3a harness run had zero validation problems and warnings. Baseline runs each warned that the next scripted turn had no suggestion. Full questions, exact evidence pointers, and per-call timings are in the `baseline-*` and `harness-*` directories. [Run artifacts](../runs/phase3a/)
+Every Phase 3a harness run had zero validation problems and warnings. Baseline runs each warned that the next scripted turn had no suggestion. Full questions, exact evidence pointers, and per-call timings are in the `baseline-*` and `harness-*` directories. [Run artifacts](../../runs/phase3a)
 
-- `python3 -m unittest discover` passed 162 tests, including seven new general-question tests. The language fixtures cover Python, JS/TS, Java, C#, Go, Rust, C and C++. The confirmation test exercises the real ClaimWorker with a scripted completion backend. [Unit log](../runs/phase3a/unit.log)
-- `python3 -m tests.run_cases vendor/starter-kit tests/campus_eats/oracle.py runs/phase3a/integration-<n>` passed all seven cases in each fresh directory. Each run verified 28 interviews across class and JSON Lines connections and checked reply equality. [Run 1](../runs/phase3a/integration-1.log) · [Run 2](../runs/phase3a/integration-2.log)
-- The initial unit run exposed a bare-carriage-return mismatch between Python's parser and committed line counting. Those files are now excluded from general selection. The existing status-probe tests check that its conditional follow-up still stops when satisfied and that a rejected probe can fall through to a general question. [Initial unit log](../runs/phase3a/unit-initial.log)
+- `python3 -m unittest discover` passed 162 tests, including seven new general-question tests. The language fixtures cover Python, JS/TS, Java, C#, Go, Rust, C and C++. The confirmation test exercises the real ClaimWorker with a scripted completion backend. [Unit log](../../runs/phase3a/unit.log)
+- `python3 -m tests.run_cases vendor/starter-kit tests/campus_eats/oracle.py runs/phase3a/integration-<n>` passed all seven cases in each fresh directory. Each run verified 28 interviews across class and JSON Lines connections and checked reply equality. [Run 1](../../runs/phase3a/integration-1.log) · [Run 2](../../runs/phase3a/integration-2.log)
+- The initial unit run exposed a bare-carriage-return mismatch between Python's parser and committed line counting. Those files are now excluded from general selection. The existing status-probe tests check that its conditional follow-up still stops when satisfied and that a rejected probe can fall through to a general question. [Initial unit log](../../runs/phase3a/unit-initial.log)
 
 ## Limits and T4 handoff
 

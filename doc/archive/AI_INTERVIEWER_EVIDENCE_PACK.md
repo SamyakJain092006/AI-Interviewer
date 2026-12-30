@@ -25,14 +25,14 @@ Started 2026-12-26 by Claude Code. Facts and file pointers only; no prose for th
 
 - Runtime: rules decide first (`RuleWorker`); otherwise the sentence-level claim check (`ai_interviewer/llm/claim.py`, `ClaimWorker`) via `HybridWorker` (`ai_interviewer/llm/adapter.py`). A model "supported" stays unconfirmed until a linked follow-up agrees (`Finding.confirmed`, `interviewer.py`).
 - Frozen judge: `CLAIM_CONFIG` in `ai_interviewer/llm/claim.py` = GLM4-9B-0414, `whole` prompt, no examples, at most 3 sentences, `any_yes`, yes ≥ 0.8, no ≥ 0.9, margin off. Backup of the pre-freeze file: `runs/acc2/claim.py.pre-freeze`.
-- Interview content per candidate: 5 understanding, 2 ownership, 2 design, 1 job-fit question (`doc/AI_INTERVIEWER_INTERVIEW_COVERAGE.md`, `doc/AI_INTERVIEWER_PHASE3A_GENERAL_QUESTIONS.md`).
+- Interview content per candidate: 5 understanding, 2 ownership, 2 design, 1 job-fit question (`doc/archive/AI_INTERVIEWER_INTERVIEW_COVERAGE.md`, `doc/archive/AI_INTERVIEWER_PHASE3A_GENERAL_QUESTIONS.md`).
 - Final notebook: `runs/final-notebook/` → `samyakjain092006/ai-interviewer-final` (private, Internet Off). Adapter manifest 45928e7d…, the same code as the verified T4 run below. Verified on the T4 (section 2). Not yet approved by Samyak as the submission.
 
 ## 2. T4 gate evidence
 
 | Run | Record | Result |
 |---|---|---|
-| Phase 2 draft (`ai-interviewer-evaluator-draft` v2) | `doc/AI_INTERVIEWER_PHASE2_2026-12-25.md` | candidates 02, 03: 4/4 turns, max 0.81 s, VRAM 4.36 GB, RSS 5.29 GB |
+| Phase 2 draft (`ai-interviewer-evaluator-draft` v2) | `doc/archive/AI_INTERVIEWER_PHASE2_2026-12-25.md` | candidates 02, 03: 4/4 turns, max 0.81 s, VRAM 4.36 GB, RSS 5.29 GB |
 | All 6 candidates, Granite judge (`ai-interviewer-harness-all` v3) | run log 2026-12-26 | 6/6 no problems, max 0.87 s, VRAM 4.37 GB, RSS 5.29 GB |
 | All 6 × 2 fresh processes, frozen GLM judge (`ai-interviewer-harness-glm` v2) | run log 2026-12-26 16:40; `runs/harness-glm/out/` | 12/12 no problems, 4/4 turns, max 0.93 s, VRAM 6.33 GB, RSS 7.77 GB; replies identical across repeats (only paths, timings and copied `.git/index` differ) |
 | Final notebook (`ai-interviewer-final` v1) | run log 2026-12-27; `runs/final-notebook/out/` | 12/12 no problems, 4/4 turns, all gates true, max 0.87 s, VRAM 6.33 GB, RSS 7.77 GB, setup 99 s; judge called on 3 turns per pass; replies identical across repeats |
@@ -44,12 +44,12 @@ Gates: p95 ≤ 10 s, max < 20 s, VRAM ≤ 10 GB, RAM ≤ 12 GB, schema-valid, by
 
 | Step | Record | Key numbers |
 |---|---|---|
-| Baseline single-call verdicts and code-grounding check | `doc/AI_INTERVIEWER_VERDICT_FIXES.md` | |
+| Baseline single-call verdicts and code-grounding check | `doc/archive/AI_INTERVIEWER_VERDICT_FIXES.md` | |
 | Skeptic prompt vs claim check (Test 2b, 8 right / 23 wrong) | `doc/AI_INTERVIEWER_PROMPT_FIXES_RESULTS.md` | Granite control credited 18/23 wrong; claim check 3/23 wrong, 6/8 right. Skeptic prompt: no reliable gain |
 | ClaimWorker wired in, 2,048-token cap | `doc/AI_INTERVIEWER_CLAIM_WORKER_RESULTS.md` | p95 13.5 s → 5.7 s (Granite) |
-| Held-out SWE-QA, greedy judge | `doc/AI_INTERVIEWER_HELDOUT_RESULTS.md` | right accepted 49%, wrong credited 32%; fair scoring: only 30/150 right answers provable from shown code (kappa 0.84) |
-| Focused-claim variants | `doc/AI_INTERVIEWER_PHASE3B_FOCUSED_CLAIMS.md` | whole 49/32, focus 39/23, focus_strict 52/27 |
-| Iteration 1: probabilities, thresholds, 8 models | `doc/AI_INTERVIEWER_ACCURACY_ITER1.md` | Mellum infeasible; screening table |
+| Held-out SWE-QA, greedy judge | `doc/archive/AI_INTERVIEWER_HELDOUT_RESULTS.md` | right accepted 49%, wrong credited 32%; fair scoring: only 30/150 right answers provable from shown code (kappa 0.84) |
+| Focused-claim variants | `doc/archive/AI_INTERVIEWER_PHASE3B_FOCUSED_CLAIMS.md` | whole 49/32, focus 39/23, focus_strict 52/27 |
+| Iteration 1: probabilities, thresholds, 8 models | `doc/archive/AI_INTERVIEWER_ACCURACY_ITER1.md` | Mellum infeasible; screening table |
 | Iteration 2: joint SWE-QA + CoSQA tune, freeze, single final test | `doc/AI_INTERVIEWER_ACCURACY_ITER2.md`; `runs/acc2/final-eval.md` | practice gap GLM +35.7, Qwen +33.3, Granite +31.2 |
 
 Final test, run once (`runs/acc2/final-eval.md`):

@@ -11,7 +11,7 @@ Read with `doc/AI_INTERVIEWER_UNSEEN_AND_REALISTIC.md` (results so far) and `ven
 
 ## State at 22:13 IST, 27 December (replaces "Judge tuning" and "Next steps" below)
 
-Record of tonight: `doc/AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md` (sections 1 to 16). Samyak asked at about 19:30 for improvements and research through the night, with one notebook kept ready for manual tests (`ai-interviewer-try`).
+Record of tonight: `doc/archive/AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md` (sections 1 to 16). Samyak asked at about 19:30 for improvements and research through the night, with one notebook kept ready for manual tests (`ai-interviewer-try`).
 
 - Waiting in Kaggle's queue since 19:47: `ai-interviewer-lab` v1 (new judge inputs, completeness check, injections, speaking styles). When it ends, `runs/submission/chain-speed.sh` pushes `ai-interviewer-speed` (memory, speed, and all current tuning questions, bank-v7).
 - Then: choose the marks by the rules in sections 6 and 14, freeze them, rerun all local suites, `python3 submission/pack_cases.py` (bank-v8), upload as a new version of `ai-interviewer-test-cases-2`, build, push `runs/submission/verify`. That run scores the sealed set (`bank-unseen-v8.json`, `blind-unseen-v8.jsonl`) once, read as section 13 says.

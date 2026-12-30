@@ -37,7 +37,7 @@ Each notebook attaches code-10 v1, the fixed runtime fetch v1 and the model grou
 | WB-1 | ministral3-14b, granite4.2-8b | 65–125 |
 | WB-5 | olmo3-7b | 30–60 |
 
-Stage S loaded all nine candidates inside the VRAM budget. Qwen 3.5 9B and Ministral 3 14B had two long start-call timeouts, with no thinking markers in the completed record calls. Their no-thinking gate had incomplete evidence from the start calls. GLM 4 9B and Granite 4.2 8B failed only the longer workload's p95 gate. All four remain in the shorter, next-token screen. Gemma 4 12B is omitted because its registry pin records an empty thought block with thinking disabled. Its Stage S compact record calls had no measured thinking markers and both start calls timed out. [Stage S run log](AI_INTERVIEWER_M1_RUN_LOG.md)
+Stage S loaded all nine candidates inside the VRAM budget. Qwen 3.5 9B and Ministral 3 14B had two long start-call timeouts, with no thinking markers in the completed record calls. Their no-thinking gate had incomplete evidence from the start calls. GLM 4 9B and Granite 4.2 8B failed only the longer workload's p95 gate. All four remain in the shorter, next-token screen. Gemma 4 12B is omitted because its registry pin records an empty thought block with thinking disabled. Its Stage S compact record calls had no measured thinking markers and both start calls timed out. [Stage S run log](../AI_INTERVIEWER_M1_RUN_LOG.md)
 
 ## Local verification and decision status
 

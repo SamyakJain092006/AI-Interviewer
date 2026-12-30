@@ -1,6 +1,6 @@
 # M1 Kaggle autopilot results
 
-Kaggle access recovered on December 21. Samyak asked to hand off while the WA-3 smoke T4 job was running. The CPU fetch completed and verified all 14 files. Live output confirmed that WA-3 smoke setup succeeded with the pinned CUDA wheel. The smoke measurement exit and elapsed GPU minutes are pending. No Stage S job was submitted. [Live run checkpoint](AI_INTERVIEWER_M1_RUN_LOG.md)
+Kaggle access recovered on December 21. Samyak asked to hand off while the WA-3 smoke T4 job was running. The CPU fetch completed and verified all 14 files. Live output confirmed that WA-3 smoke setup succeeded with the pinned CUDA wheel. The smoke measurement exit and elapsed GPU minutes are pending. No Stage S job was submitted. [Live run checkpoint](../AI_INTERVIEWER_M1_RUN_LOG.md)
 
 ## Phase status
 
@@ -55,7 +55,7 @@ The shared installer gate **failed** for WA-4 v1. Model load, peak VRAM ≤10 GB
 
 The frozen rule has 0/28 screened models for the all-gates filter. There is no candidate with a quote-exactness, injection-flip, speed or VRAM ranking. None of the top-three slots, size-class additions or baseline addition can be assigned. No finalist was promoted. Stage F's injection and `start` measurements and M1b's variant comparisons are pending. [Frozen protocol](prompts/M1_MODEL_FEASIBILITY_BUILD.md)
 
-The conformance driver is packaged and locally verified. Stage S measures 64 record calls and two start calls per model, including a worker restart. Stage F measures 32 main calls per tier per style on its first pass, repeats and a shuffled replay, 40 injection pairs per style and 20 start calls. Conditional models use C only. FakeBackend passed all three phases and rejected tampered artifacts. All 119 unit tests passed. M0 reproduced 28/28 reports and 2/2 ranking files byte-for-byte. All seven Campus Eats fixtures passed across both connections and runs. [Driver](../tests/m1_model/run.py) · [Local verification](../runs/m1-autopilot-20261221T072609Z)
+The conformance driver is packaged and locally verified. Stage S measures 64 record calls and two start calls per model, including a worker restart. Stage F measures 32 main calls per tier per style on its first pass, repeats and a shuffled replay, 40 injection pairs per style and 20 start calls. Conditional models use C only. FakeBackend passed all three phases and rejected tampered artifacts. All 119 unit tests passed. M0 reproduced 28/28 reports and 2/2 ranking files byte-for-byte. All seven Campus Eats fixtures passed across both connections and runs. [Driver](../../tests/m1_model/run.py) · [Local verification](../../runs/m1-autopilot-20261221T072609Z)
 
 ## Retrieval results
 
@@ -63,13 +63,13 @@ The conformance driver is packaged and locally verified. Stage S measures 64 rec
 - **A vs C2 vs C5.** On the Kaggle synthetic comparison, all packed 60/74 across each of the three budgets. C2 and C5 found 74/74 in the pool. All passed the full-workload timing gate.
 - **C5 top-two, measured on T4.** Current and top-two each packed 22/30 on transfer questions, above BM25's 16/30. Zero groups gained against the current packer, so top-two failed its advancement condition.
 - **Embedding similarity, measured on T4.** Raw dot and Manhattan changed dense order and some packed contexts. Each tied cosine on all 90 answerable cases. The contract keeps cosine.
-- **Integrated C5.** T4 qualification is pending, so there is no promotion decision. The 97% packed evidence target remains unmet in these runs. [December 7 tables and source rows](AI_INTERVIEWER_RETRIEVAL_DEC7_KAGGLE_RESULTS.md) · [Prepared integrated C5 package](../runs/c5-artifacts/SUMMARY.md)
+- **Integrated C5.** T4 qualification is pending, so there is no promotion decision. The 97% packed evidence target remains unmet in these runs. [December 7 tables and source rows](AI_INTERVIEWER_RETRIEVAL_DEC7_KAGGLE_RESULTS.md) · [Prepared integrated C5 package](../../runs/c5-artifacts/SUMMARY.md)
 
 ## Installer failure and local verification
 
-The historical kernel named `measure-wa3` actually mounted WA-4. It verified 14,824,784,525 input bytes in 107.83 seconds, detected a Tesla T4 and failed when `ensurepip --upgrade --default-pip` exited 1. Setup took 149.23 seconds. The final notebook log record was at 165.35 seconds. That is approximately 2.76 historical GPU minutes from the log, separate from this session's zero minutes. [Historical diagnostics](../runs/m1-results/ai-interviewer-m1-measure-wa3-v1)
+The historical kernel named `measure-wa3` actually mounted WA-4. It verified 14,824,784,525 input bytes in 107.83 seconds, detected a Tesla T4 and failed when `ensurepip --upgrade --default-pip` exited 1. Setup took 149.23 seconds. The final notebook log record was at 165.35 seconds. That is approximately 2.76 historical GPU minutes from the log, separate from this session's zero minutes. [Historical diagnostics](../../runs/m1-results/ai-interviewer-m1-measure-wa3-v1)
 
-The installer now skips venv bootstrapping and uses the image's pip under the offline guard. The regression exercised the failing bootstrap before the fix and passed after it. A Python 3.13 probe found a real pip installation inherited from a local site path. WA-3's live setup output confirmed the image pip and pinned wheel on T4. The earlier local checks below predate this run. [Installer](../tests/m1_model/kaggle/install.py) · [Local verification](../runs/m1-autopilot-20261221T071028Z)
+The installer now skips venv bootstrapping and uses the image's pip under the offline guard. The regression exercised the failing bootstrap before the fix and passed after it. A Python 3.13 probe found a real pip installation inherited from a local site path. WA-3's live setup output confirmed the image pip and pinned wheel on T4. The earlier local checks below predate this run. [Installer](../../tests/m1_model/kaggle/install.py) · [Local verification](../../runs/m1-autopilot-20261221T071028Z)
 
 | Local check | Result |
 | --- | --- |
@@ -79,7 +79,7 @@ The installer now skips venv bootstrapping and uses the image's pip under the of
 | M0 default adapter | 28/28 report files and 2/2 ranking files byte-identical to the saved reference. Both official replay checks passed. |
 | Rebuilt FakeBackend notebook | Smoke, repro and full exited zero. Tampered input rejected before phase execution. |
 
-The current private code Dataset is `samyakjain092006/ai-interviewer-m1-code-4` v1, with manifest `50ea825edf47cae41c51b89242bcf79dfc2839d387c7e5361f91edb7f617be5b`. It replaced the archive from the prior DNS-blocked session. [Package](../runs/m1-kaggle-20261221T072609Z) · [Run log](AI_INTERVIEWER_M1_RUN_LOG.md)
+The current private code Dataset is `samyakjain092006/ai-interviewer-m1-code-4` v1, with manifest `50ea825edf47cae41c51b89242bcf79dfc2839d387c7e5361f91edb7f617be5b`. It replaced the archive from the prior DNS-blocked session. [Package](../../runs/m1-kaggle-20261221T072609Z) · [Run log](../AI_INTERVIEWER_M1_RUN_LOG.md)
 
 ## Open
 

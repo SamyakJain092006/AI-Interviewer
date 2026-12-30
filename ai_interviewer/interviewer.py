@@ -24,9 +24,9 @@ from ai_interviewer.general_questions import (enclosing_function, function_pool,
 from ai_interviewer.assessment import (DesignChoice, adaptation_questions, claim_terms_grounded, demonstrates, design_choice,
                                        requirement_links)
 from ai_interviewer.injection import aimed_part, split_answer
-from ai_interviewer.claim_gaps import _FIGURE, ClaimGap, _short as short_claim, candidate_names, claim_shares, claimed_parts_are_own, find_gaps, test_counts, whole_claim
+from ai_interviewer.claim_gaps import _FIGURE, ClaimGap, _short as short_claim, candidate_names, claim_shares, claimed_parts_are_own, dated_heading, find_gaps, test_counts, whole_claim
 from ai_interviewer.ownership import MAJORITY, CommitHunk, account_against_history, explicit_admission, is_code, named_hunk, without_change
-from ai_interviewer.preparation import no_build, prepare, requirements, timeline
+from ai_interviewer.preparation import no_build, prepare, read_text, requirements, timeline
 from ai_interviewer.repository import GitReadError, open_snapshot
 from ai_interviewer.retrieval import SourceExcerpt
 from ai_interviewer.status_probe import StatusProbe
@@ -82,13 +82,16 @@ def _short_requirement(requirement):
     requirement = re.sub(r"^\W{0,2}[A-Z]{1,2}\d{1,2}(?:\s*[.:)–-]\W*|\*\*\W*)(?=\w)", "", requirement)   # a label such as "**M1.**"
     if lead := re.match(r"\*{0,2}([^*]{3,70}?)[.:]?\*\*", requirement):   # "**Python data processing.** Turn CSV input into a report."
         requirement = lead[1]
-    heading = re.split(r":|\s+(?:such as|including|for example|e\.g\.)\s|[,;(]", requirement, maxsplit=1)[0].strip(" .")
+    requirement = re.sub(r"^(?:we (?:are|.re) )?looking for .{0,60}?\bwho (?:can |has |have |knows? )?|\s+(?:is|are|would be) (?:an? )?(?:big )?(?:plus|bonus|advantage|nice to have)\W*$", "", requirement, flags=re.I)
+    # "Write readable, tested code" is one thing. "Python, SQL" is a list, and its first item is enough.
+    stop = r"[;(]" if re.match(r"(?:write|build|design|read|debug|test|explain|develop|create|maintain|use|work)\b", requirement, re.I) else r"[,;(]"
+    heading = re.split(rf":|\s+(?:such as|including|for example|e\.g\.)\s|{stop}", requirement, maxsplit=1)[0].strip(" .")
     heading = re.sub(r"^(?:some )?(?:basic )?(?:experience|familiarity|knowledge) (?:with|of|in) ", "", heading, flags=re.I)
-    return heading if len(heading) <= 70 else heading[:70].rsplit(" ", 1)[0]
-
-
-def read(path):
-    return Path(path).read_text(encoding="utf-8")
+    if len(heading) > 70:
+        heading = heading[:70].rsplit(" ", 1)[0]
+        while (shorter := re.sub(r"[\s,]+(?:and|or|with|the|an?|of|that|which|for|to|in|on|from|by|using|is|are)$", "", heading, flags=re.I)) != heading:
+            heading = shorter
+    return heading
 
 
 def _unique_evidence(evidence):
@@ -176,6 +179,7 @@ class Proposal:
     span: tuple
     judgement: Judgement | None = None
     plan: object = None    # what the answer wants to build later (llm/plans.py). It never changes the relation.
+    failed: bool = False   # the model gave no result
 
 
 class RuleWorker:
@@ -231,6 +235,8 @@ _AREA_REQUIREMENTS = (
     (re.compile(r"\bversion control\b|\bgit\b", re.I), "ownership"),
     (re.compile(r"^(?:programming|coding|software development|problem solving)\b", re.I), "understanding"),
 )
+# A degree, a grade or a number of years is nothing that a project can show.
+_EDUCATION = re.compile(r"\b(?:degree|bachelor\w*|master.?s|b\.?\s?(?:tech|e|sc)\b|m\.?\s?tech|cgpa|gpa|graduat\w+|diploma|(?:final|third|second)[- ]year)|^\W*\d+\+? years?\b", re.I)
 _NO_ANSWER = re.compile(r"\W*(?:(?:sorry|um+|uh+|hmm+|well|honestly|actually)\W+)*(?:i\s+(?:really\s+|honestly\s+)?(?:do\s*n.?t|do not|"
                         r"can\s*not|can.?t)\s+(?:know|remember|recall|say)|no idea|(?:i\s*(?:am|.?m)\s+)?(?:really\s+)?not sure|pass|skip|no answer)\b"
                         # "Not sure, but I think it returns None" is a careful answer, not a missing one.
@@ -244,12 +250,37 @@ NO_ANSWER = "No answer was given."
 # credit, 18 had 9 or more (doc/AI_INTERVIEWER_VERSION2_2026-12-28.md, limits check).
 PARTIAL_FROM = 0.10
 NO_MODEL = "The language model did not load, so most answers cannot be confirmed. Do not use this interview to judge anyone."
+MODEL_FAILED = "The language model gave no result for this answer, so it was not checked and counts for nothing. Judge it yourself, or ask again."
 ONLY_PLANS = "The answer says what is planned and not what the program does today, so it is not scored and not counted for or against the candidate."
 OFF_QUESTION = "The answer does not say what was asked, so it is not scored and not counted for or against the candidate."
 NOT_ABOUT_CODE = ("This question does not point to code in the matched repositories. "
                   "The answer is recorded and not judged.")
 OWN_ACCOUNT = ("The candidate's account of their contribution is recorded. "
                "It changes no verdict unless the repository history agrees.")
+
+
+_ABOUT_BUILD = re.compile(r"\b(?:build|compil\w+)\b.{0,60}\b(?:fail\w*|break\w*|broken|error\w*|not work)\b|\b(?:fail\w*|error)\b.{0,30}\b(?:build|compil\w+)\b|\bnot (?:build|compile)\b", re.I)
+# What the interviewer's own question asks for. "What if the file is missing?" is a case and no change.
+_ASKS_CHANGE = re.compile(r"\b(?:how|what|which|where) (?:[\w-]+ ){0,4}?(?:would|could|might|should) (?:you|we|one|it|this|have to|need to) (?:(?:\w+ ){0,3}?)(?:chang\w*|extend|adapt|add|improve|support|handle|"
+                          r"scale|modify|redesign|rewrite|replace|make|do differently|do next|cope|start|go about)\b|\bif you had to\b(?=.*\b(?:would|could|where|what|how)\b)|\bwhat (?:would|could) (?:break|fail)\b|\bwhat would (?:have to|need to|you) (?:\w+ )?(?:change|break)\b"
+                          r"|\b(?:\d+|ten|hundred|thousand|million)s?(?: ?x| times)? (?:more|as many|the) (?:users?|data|requests?|traffic|items?|load)\b", re.I)
+_ASKS_WHY = re.compile(r"^\W*(?:(?:so|and|but|ok|okay)\W+)?why\b|[,;?.]\s*(?:and )?why\b|\bwhat (?:is|was|were|are) (?:the|your) (?:\w+ )?(?:reasons?|advantages?|"
+                       r"trade-?offs?|benefits?|alternatives?)\b|\bwhy (?:did|do) you\b|\bwhat made you\b|\bhow come\b|\b(?:is|was) there (?:a|any) (?:\w+ )?reason\b", re.I)
+# Questions about the person or the job have no answer in the code.
+_ABOUT_CAREER = re.compile(r"\b(?:work (?:here|for us|with us|at)|compan(?:y|ies)|salary|careers?|colleges?|degrees?|stud(?:y|ied|ies)|internships?|hobb(?:y|ies)|strengths?|weakness\w*|teammates?|"
+                           r"yourself|motivat\w*|this (?:role|job|position)|hire|relocat\w*|manager|deadlines?|disagree\w*)\b", re.I)
+
+# A design question that names no function is compared with code only when it points at the work.
+_ABOUT_WORK = re.compile(r"\b(?:it|its|this|that|these|those|them|projects?|code|codebase|program|app|application|system|tool|design|architecture|structure|implementation|solution|"
+                         r"databases?|storage|schema|api|server|backend|frontend|interface|module|library|functions?|class(?:es)?|algorithm|data|input|output|users?|clients?|requests?|traffic)\b", re.I)
+
+
+def own_purpose(question):
+    """What the interviewer's own question asks for: a change, a reason, one case, or how it works."""
+    changes = _ASKS_CHANGE.search(question)
+    if changes and re.search(r"\bwould (?:it|this) handle\b", changes[0], re.I) and not re.search(r"\bmore\b", question, re.I):
+        changes = None   # "How would it handle an empty file?" asks for a case of today
+    return "adapt" if changes else "why" if _ASKS_WHY.search(question) else follow_purpose(None, question)
 
 
 _CASE = re.compile(r"\bwhat happens\b|\b(?:if|when)\s+\w", re.I)
@@ -495,6 +526,19 @@ def accept(request, proposal):
                    proposal.relation, request.source, quote)
 
 
+def first_and_last(commits):
+    """The first and the last commit by date."""
+    return list(dict.fromkeys((min(commits, key=lambda entry: (entry.author_time, entry.commit)), max(commits, key=lambda entry: (entry.author_time, entry.commit)))))
+
+
+_FIXED = re.compile(r"\b(?:fix(?:ed|es)?|debugged|resolved|repaired)\b", re.I)
+
+
+def _clauses_fixed(claim):
+    """"Fixed an overflow in replay and a hang in lookup" names two repairs."""
+    return [part for part in re.split(r"\s+and\s+(?=an?\s)|;|,\s+(?=an?\s)", claim) if len(part.split()) > 1]
+
+
 class Interviewer:
     def __init__(self, worker=None):
         self.worker = RuleWorker() if worker is None else worker
@@ -584,6 +628,9 @@ class Interviewer:
         parts = [NO_MODEL] if getattr(self, "model_error", None) else []
         if not self.requirements:
             parts.append("No requirement could be read from the job description, so job fit is not asked about.")
+        if personal := getattr(self.preparation, "personal", ()):
+            parts.append(f"{len(personal)} line{'s' * (len(personal) != 1)} of the job description {'ask' if len(personal) != 1 else 'asks'} who the candidate is (such as age, gender or place) and not what "
+                         "they can do. Left out.")
         parts += [f"The résumé lists {len(self.projects)} project{'s' * (len(self.projects) != 1)}, {len(matched)} with a repository."]
         if len(matched) > 1:
             parts.append(f"Closest to the role: {matched[0]['name']}.")
@@ -593,10 +640,12 @@ class Interviewer:
             points = [gap.headline() for gap in getattr(self, "gaps", {}).get(name, ())]
             if project.repository is None:
                 points.append("no repository to check it against")
-            points += [f"the {step} failed" for step in ("build", "run") if project.brief.get(f"{step}_status") == "failure"][:1]
+            points += [f"the {step} failed" for step in ("build", "run") if project.brief.get(f"{step}_status") == "failure" and f"the {step} failed" not in points][:1]
             if details is not None and details.commits and details.identity_known and not details.matched:
                 points.append("no commit carries the candidate's full name")
-            if details is not None and details.bulk:
+            if project.repository is not None and not any(is_code(source.path) and source.text.strip() for source in project.repository.sources):
+                points.append("no source code is committed")
+            elif details is not None and details.bulk:
                 points.append("most of the code arrived in one commit")
             if points:
                 checks.append(f"{name}: {'; '.join(points[:3])}.")
@@ -768,7 +817,7 @@ class Interviewer:
             gap = next(iter(getattr(self, "gaps", {}).get(name, ())), None)
             if gap is not None and gap.excerpt is not None and len(gaps) < MAX_GAP_QUESTIONS:
                 gaps.append(add("ownership", name, gap.excerpt, gap.questions(name), name, gap))
-                if gap.kind not in {"credit", "team", "language", "missing"}:
+                if gap.kind not in {"credit", "team", "language", "missing", "build", "time"}:
                     # One question settles these. Who wrote what is worth a second one.
                     self.code_follow_ups.pop(gaps[-1], None)
             if details.hunk:
@@ -971,7 +1020,7 @@ class Interviewer:
                 f"What would break first in {name} with a hundred times more data, and what would you change?")))
         linked = {requirement for project in projects for requirement in project.connections}
         for requirement, priority in self.requirements.items():
-            if requirement in linked or priority != "must" or not projects or alone:
+            if requirement in linked or priority != "must" or not projects or alone or _EDUCATION.search(requirement):
                 continue
             words = _stems(requirement)
             claim, project = max(((claim, project) for project in projects for claim in project.match.claims),
@@ -1044,6 +1093,8 @@ class Interviewer:
             return "how"
         if criterion.startswith("own:") and isinstance(self.sources.get(criterion), CommitHunk):
             return "change"
+        if criterion.startswith("own:") and not criterion.endswith(":follow"):
+            return own_purpose(self.questions[criterion])
         detail = getattr(self, "assessment_probes", {}).get(criterion, (None, None))[1]
         if criterion.endswith(":follow"):
             return follow_purpose(detail, self.questions[criterion])
@@ -1078,7 +1129,7 @@ class Interviewer:
             criterion = self._bind_question(question, candidate_answer)
         criterion = self._bind_admission(criterion, candidate_answer)
         source = self.sources.get(criterion)
-        finding, incomplete, judgement, off_question, plan = None, None, None, False, None
+        finding, incomplete, judgement, off_question, plan, broken, proposal = None, None, None, False, None, False, None
         said = any(map(str.isalnum, candidate_answer))   # "..." and "?!" are no answer
         probe = getattr(self, "assessment_probes", {}).get(criterion)
         detail = probe[1] if probe else None
@@ -1104,10 +1155,12 @@ class Interviewer:
                                   f"{ANSWER_NEEDS[request.purpose]}.")
                 else:
                     finding = accept(request, proposal)
-            except (OSError, TimeoutError, ValueError):
+            except (OSError, TimeoutError, ValueError, RuntimeError):
                 finding = None
+                broken = True
+            broken = broken or getattr(proposal, "failed", False)
         if finding is None:
-            note = (NO_ANSWER if not said or _NO_ANSWER.fullmatch(candidate_answer) else NO_CODE if isinstance(source, ResumeSource) else OWN_ACCOUNT if detail == "attribution"
+            note = (NO_ANSWER if not said or _NO_ANSWER.fullmatch(candidate_answer) else MODEL_FAILED if broken else NO_CODE if isinstance(source, ResumeSource) else OWN_ACCOUNT if detail == "attribution"
                     else NOT_ABOUT_CODE if source is None else ONLY_PLANS if getattr(plan, "only", False) else OFF_QUESTION if off_question else incomplete if incomplete else NOT_CONFIRMED_BY_MATCH if criterion.startswith("own:")
                     else NOT_CONFIRMED)
             quote = _opening_quote(candidate_answer)
@@ -1179,7 +1232,8 @@ class Interviewer:
         if judged.parts:
             lines.append("What the answer says, part by part: " + "; ".join(judged.parts) + ".")
         # In AI-only mode the candidate reads the feedback, and the next question can be about the same code.
-        if judged.reading and self.mode == "copilot":
+        # Notes about a change that nobody has made yet are guesses: 7 of 7 that a reviewer read were wrong or beside the point.
+        if judged.reading and self.mode == "copilot" and self.purpose(finding.criterion) not in {"adapt", "next"}:
             where = f" ({finding.source.pointer()})" if finding.source is not None else ""
             lines.append(f"The model's reading of the code, to compare with the lines themselves{where}: {judged.reading}")
         lines.append(self._meaning(finding))
@@ -1314,14 +1368,18 @@ class Interviewer:
                                 "candidate's commits.",
                         "evidence": [{"type": "resume", "quote": item.claim.quote}, item.excerpt.evidence()]})
             found = find_gaps(project, project.match.claims, builds.get(repo, {}),
-                              candidate_names(self.preparation.resume_text, project.match.urls), nearest, shares)
+                              candidate_names(self.preparation.resume_text, project.match.urls), nearest, shares,
+                              dated_heading(self.preparation.resume_text, project.match.name))
             self.gaps[brief["name"]] = [gap for gap, _ in found]
             for gap, planned in reversed(found):   # the most telling gap ends up first in the brief
+                if gap.kind == "build":   # the build result is a statement of its own
+                    continue
                 quotes = [{"type": "resume", "quote": claim.quote} for claim in gap.claims]
                 cited = [excerpt.evidence() for excerpt in planned or ([gap.excerpt] if gap.excerpt else [])]
                 # Nothing was found, so the evidence is where it was looked for.
                 searched = [{"type": "commit", "repo": repo, "commit": project.repository.snapshot.commit}]
-                statement = quotes + (cited if gap.kind in {"planned", "credit", "team", "language", "missing"} else searched)
+                statement = quotes + (cited if gap.kind in {"planned", "credit", "team", "language", "missing", "told"} else
+                                      project.ownership.commit_evidence(first_and_last(project.ownership.commits)) if gap.kind == "time" else searched)
                 brief["statements"].insert(0, {"text": gap.text, "evidence": _unique_evidence(statement)})
                 for claim in brief["claims"]:
                     # Of a team gap, only the claim on the whole project is contradicted by the numbers.
@@ -1351,11 +1409,31 @@ class Interviewer:
                 if (project["repo"] is None or claim["status"] != "unverifiable"
                         or claim["claim"] in self._gap_claims(project["name"])):
                     continue
+                if _FIXED.search(claim["claim"]) and details is not None:
+                    # The code of today shows no repaired bug. The commit that speaks of it is cited for the interviewer to open. Its message
+                    # is the candidate's own word, so the claim stays open.
+                    claim["evidence"] = _unique_evidence([*claim["evidence"], *details.commit_evidence(self._fixing_commits(claim["claim"], prepared))])
+                    continue
                 excerpts = self.claim_excerpts(claim["claim"], project["repo"])
                 code = "\n\n".join(f"{excerpt.source.path}:\n{excerpt.text}" for excerpt in excerpts)
                 if excerpts and shows(claim["claim"], code):
                     claim["status"] = "verified"
                     claim["evidence"] = _unique_evidence([*claim["evidence"], *(excerpt.evidence() for excerpt in excerpts)])
+
+    @staticmethod
+    def _fixing_commits(claim, project):
+        """The candidate's commits whose messages speak of the repaired thing: for each part of the claim the closest one."""
+        try:
+            subjects = project.repository.snapshot.subjects(project.ownership.matched)
+        except GitReadError:
+            return []
+        entries, found = {entry.commit: entry for entry in project.ownership.matched}, []
+        for part in _clauses_fixed(claim):
+            words = {stem for stem in _stems(part) if len(stem) > 3 and not _FIXED.search(stem)}
+            best = max(subjects, key=lambda commit: len(words & _stems(subjects[commit]).keys()), default=None)
+            if best is not None and len(words & _stems(subjects[best]).keys()) >= 2 and best in entries and entries[best] not in found:
+                found.append(entries[best])
+        return found
 
     @staticmethod
     def _same_place(source, excerpt):
@@ -1455,14 +1533,19 @@ class Interviewer:
             return self._attribution_key(name) if name else None
         if (named := re.search(r"\bcommit\s+([0-9a-f]{7,40})\b", question, re.I)) and (key := self._bind_commit(named[1].lower(), question)):
             return key
-        # "Did you really use Redis?" is about the résumé claim, and no function can answer it.
-        for key, (_, detail) in self.assessment_probes.items():
-            if (isinstance(detail, ClaimGap) and detail.kind in {"planned", "absent", "open", "figure", "language", "missing"} and not key.endswith(":follow")
-                    and any(re.search(rf"(?<!\w){re.escape(topic)}(?!\w)", question, re.I) for topic in detail.topics)):
+        if _ABOUT_BUILD.search(question):   # "Why did the build of emberkv fail?"
+            if key := self._gap_key(question, lambda gap: gap.kind in {"build", "missing"}):
                 return key
+        # "Did you really use Redis?" is about the résumé claim, and no function can answer it.
+        if key := self._gap_key(question, lambda gap: gap.kind in {"planned", "absent", "open", "figure", "told", "language", "missing", "time"}
+                                and any(re.search(rf"(?<!\w){re.escape(topic.strip(chr(34)))}(?!\w)", question, re.I) for topic in gap.topics)):
+            return key
         words, matches = _stems(question).keys(), []
         named = self._named_function(question, answer)
+        design = own_purpose(question) in {"adapt", "why"}
         for key, known in self.questions.items():
+            if self.sources.get(key) is not None and design != (self.purpose(key) in {"adapt", "next", "why", "change"}):
+                continue   # "Why is Notes built this way?" is not "What is Notes for?", although the words are nearly the same
             if named is not None and not self._same_place(self.sources.get(key), named.excerpt):
                 continue   # similar words about other code
             subject = _stems(known).keys()
@@ -1473,9 +1556,15 @@ class Interviewer:
         if matches:
             return min(matches, key=lambda match: match[:2])[2]
         function = named or self._find_function(question, answer)
+        key, area = f"own:{len(self.turns) + 1}", "design_reasoning" if own_purpose(question) in {"adapt", "why"} else "understanding"
         if function is None:
-            return None
-        key = f"own:{len(self.turns) + 1}"
+            # "How would you change it for ten times more users?" names no code. It is about what was just discussed, or the whole project.
+            source = self._discussed(question) if area == "design_reasoning" and not _ABOUT_CAREER.search(question) else None
+            if source is None:
+                return None
+            self.questions[key], self.sources[key], self.areas[key] = " ".join(question.split()), source[1], area
+            self.code_functions[key] = source[0]
+            return key
         follow_text = function.questions()[1]
         follow = next((known for known, text in self.questions.items() if text.casefold() == follow_text.casefold()), None)
         self.questions[key] = " ".join(question.split())
@@ -1485,10 +1574,37 @@ class Interviewer:
         for criterion in (key, follow):
             self.sources.setdefault(criterion, function.excerpt)
             self.code_functions.setdefault(criterion, function.name)
-            self.areas.setdefault(criterion, "understanding")
+            self.areas.setdefault(criterion, area if criterion == key else "understanding")
         if follow not in asked:
             self.code_follow_ups[key] = follow
         return key
+
+    def _discussed(self, question):
+        """(what it is, code) that a question about the design means when it names no function: the last answer's code, or the way through the project."""
+        names = [project["name"] for project in self.projects if project["repo"]]
+        named = next((name for name in names if name.casefold() in question.casefold()), None)
+        if named is None and not _ABOUT_WORK.search(question):
+            return None   # "Why do you like programming?"
+        last = self.turns[-1] if self.turns else None
+        if last is not None and isinstance(last.source, SourceExcerpt) and last.function_name and (named is None or named == self._project_of(last.criterion)):
+            return last.function_name, last.source
+        name = named or (self._project_of(last.criterion) if last is not None and last.criterion else None) or next(iter(names), None)
+        key = next((key for key, source in self.sources.items() if key.startswith(("flow:", "code:")) and not key.endswith(":follow")
+                    and isinstance(source, SourceExcerpt) and self._project_of(key) == name), None)
+        return (self.code_functions[key], self.sources[key]) if key is not None else None
+
+    def _gap_key(self, question, fits):
+        """The unasked question about a résumé check that fits, of the project that the question names if it names one. It is added when the plan has none."""
+        asked = {finding.criterion for finding in self.turns}
+        found = sorted(((name.casefold() not in question.casefold(), place, name, gap) for name, gaps in getattr(self, "gaps", {}).items()
+                       for place, gap in enumerate(gaps) if fits(gap)), key=lambda item: item[:3])
+        for _, _, name, gap in found:
+            planned = next((key for key, (_, detail) in self.assessment_probes.items() if detail is gap and not key.endswith(":follow")), None)
+            if planned is None and gap.excerpt is not None:
+                planned = self._add_probe("ownership", name, gap.excerpt, gap.questions(name), name, gap)
+            if planned is not None and planned not in asked:
+                return planned
+        return None
 
     def _bind_commit(self, start, question):
         """A question that names a commit is compared with that commit, not with the code of today."""
@@ -1689,9 +1805,15 @@ class Interviewer:
             _heuristic("Understanding level", levels["understanding"]["level"] or "unassessed",
                        "1 what it is for, 2 how a part works, 3 or 4 when a why or adapt answer about the same project is also confirmed",
                        "Highest level with a confirmed answer.", "REPORT_FORMAT.md skill scale"),
+            _heuristic("Conflicts confirmed by a second answer", len([item for item in active.values() if item.relation == "contradicted" and item.linked_turn]),
+                       "2 answers about the same part", "One answer that differs from the code counts for nothing. A denial of authorship also needs two answers.",
+                       "Interviews with testers, 28 December 2026: 5 of 10 single conflicts were wrong")
+            if self._trusted() else
             _heuristic("Linked assessment confirmation", len([item for item in active.values() if item.linked_turn]),
                        "Both turns in the same probe with distinct supported statements for technical credit",
                        "Single model judgments are provisional.", "ClaimWorker results and architecture design"),
+            _heuristic("Right but incomplete answers", sum(item.partial for item in self.turns), f"completeness from {round(100 * PARTIAL_FROM)} of 100",
+                       "Level 1 of understanding at most. Below the mark the answer is not scored.", "Limits check in doc/AI_INTERVIEWER_VERSION2_2026-12-28.md"),
         ]
         attribution = {}
         admissions = {}
@@ -1728,7 +1850,7 @@ class Interviewer:
                 if status_turn is not None and status_turn.relation == "supported":
                     fit_turns.setdefault(requirement, (2, status_turn.evidence()))
 
-        projects, unattributed = [], []
+        projects, unattributed, open_projects = [], [], {}
         for project in self.projects:
             name = project["name"]
             outcome = {"name": name, "repo": project["repo"], "verdict": "Inconclusive", "evidence": []}
@@ -1773,12 +1895,16 @@ class Interviewer:
                     if decision == "Inconclusive" and ownership.identity_known and ownership.commits and not ownership.matched:
                         unattributed.append(name)
                     heuristics.extend(_heuristic(f"{name}: {label}", observed, cutoff, result,
-                                                 "Local ownership policy (provisional) and pinned Git evidence")
+                                                 "Own policy, not measured: chosen before the first test and unchanged since. Pinned Git evidence")
                                       for label, observed, cutoff, result in ownership.audit())
                     heuristics.append(_heuristic(f"{name}: scoped project verdict", decision,
                                                  "Complete strong identity history and supported linked probe, "
                                                  "or complete other-author history and clarified denial",
                                                  decision, "Architecture and verification, scoped attribution policy"))
+            if outcome["verdict"] == "Inconclusive" and details is not None:
+                asked = any(self._project_of(item.criterion) == name for item in self.turns if item.criterion)
+                open_projects[name] = ("no repository was supplied" if details.repository is None else details.ownership.open_reason(bool(attribution.get(name)), asked)
+                                       if details.ownership is not None else "its repository could not be read")
             projects.append(outcome)
 
         fit = []
@@ -1835,8 +1961,16 @@ class Interviewer:
               f"{len(tested_requirements) - fit_count} more were asked about without a confirmed answer, and "
               f"{len(fit) - len(tested_requirements)} were not asked about."
             + (f" {NO_MODEL}" if getattr(self, "model_error", None) else "")
+            + (f" The language model failed at {failed} answer{'s' * (failed != 1)}, which nobody checked." if (failed := sum(item.note == MODEL_FAILED for item in self.turns)) else "")
             + ("" if any(probes.get(item.criterion, ("", ""))[1] == "adapt" for item in self.turns)
                else " Adapting to new constraints was not tested."))
+        against = [item for item in self.turns if item.relation == "contradicted" and item.confirmed]
+        if against:
+            summary += (f" {len(against)} answers conflict with the code (turns {', '.join(str(item.turn) for item in against)}).")
+        for name, why in open_projects.items() if overall == "Inconclusive" else ():
+            if name in unattributed:   # said in full below
+                continue
+            summary += f" {name} stays open: {why}."
         if unattributed:
             summary += (f" No commit in {' or '.join(unattributed)} carries the candidate's name or e-mail, and the interview "
                         "did not settle why.")
@@ -1862,7 +1996,9 @@ class Interviewer:
                     "Confirmed" if item.relation == "supported" and item.confirmed else "Right but incomplete" if item.partial
                     else "Conflicts with the code" if item.relation == "contradicted" and item.confirmed
                     else "May differ from the code" if item.relation == "contradicted" else "Not confirmed",
-                    "Notes judge. Marks chosen on 1,238 labelled answers, doc/AI_INTERVIEWER_VERSION2_2026-12-28.md"))
+                    "Notes judge. " + ("Graded with the code alone, without the model's notes. Mark for proposals chosen on 132 questions and decided on 80 others, doc/AI_INTERVIEWER_VERSION21_2026-12-29.md, issue 7b and group C"
+                                       if self.purpose(item.criterion) in {"adapt", "next"} else
+                                       "Marks chosen and decided on labelled answers, doc/AI_INTERVIEWER_VERSION2_2026-12-28.md, stage 4")))
         heuristics += [_heuristic(*row) for row in getattr(self.worker, "decisions", ())]
         planned = [item for item in self.turns if item.plan is not None]
         if planned:
@@ -1888,7 +2024,7 @@ class Interviewer:
         }
 
     def rank(self, job_description, reports):
-        priorities = requirements(read(job_description["path"]))
+        priorities = requirements(read_text(job_description["path"]))
         ownership_weight = {"Author": Fraction(1), "Inconclusive": Fraction(1, 2), "Not Author": Fraction(0)}
         skill_order = ("ownership", "design_reasoning", "understanding")
         max_level = 4

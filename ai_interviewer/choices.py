@@ -50,7 +50,7 @@ alpha blending|double buffering|shared[- ]memory|quadtree|state machine|recursiv
 pagination|streaming|lazy load\\w*|virtual dom|local ?storage|service worker|sandbox\\w*|cgroups?|seccomp|setrlimit|job control|fixed[- ]point|integer(?: number of)? (?:paise|cents|minor units)
 """.strip().replace("\n", "|").split("|")) + r")\b", re.I)
 _SHORT = {r"shared[- ]memory": r"shm|shmem|SharedArrayBuffer", r"memory[- ]map\w*": r"mmap", r"binary search": r"bisect|partition_point|binary_search", r"priority queue": r"heapq|BinaryHeap|PriorityQueue",
-          r"breadth[- ]first": r"\bbfs\b", r"depth[- ]first": r"\bdfs\b", r"write-ahead log": r"\bwal\b"}
+          r"append-only(?: log| lines)?": r"O_APPEND|ios::app|append\(true\)|appendFile\w*|[\"']ab?\+?[\"']\s*[,)]|append[-_ ]?only", r"breadth[- ]first": r"\bbfs\b", r"depth[- ]first": r"\bdfs\b", r"write-ahead log": r"\bwal\b"}
 # "Why did you choose a lexer?" has no answer: every shell and language needs one. A tester called that redundant.
 _TOO_WIDE = frozenset("""lexer tokenizer tokeniser parser interpreter compiler executor scheduler renderer api apis rest http https json html css sql url urls cli gui ui ram cpu gpu os linux unix windows macos git github docker python java javascript
 typescript rust golang ruby kotlin swift node server client program project system tool library class interface command line file files test tests testing unit data
@@ -78,9 +78,9 @@ class Technique:
         return ask, f"In {short_path(self.excerpt.source.path)}, what does {self.function} do with {self.name}, step by step?"
 
 
-def _spelling(name):
+def _spelling(name, version=""):
     """The same name as code writes it: my-parser, my_parser and MyParser."""
-    return re.compile(r"(?<![A-Za-z0-9])" + r"[-_ ]?".join(map(re.escape, re.split(r"[-_\s]+", name))) + r"(?![a-z0-9])", re.I)
+    return re.compile(r"(?<![A-Za-z0-9])" + r"[-_ ]?".join(map(re.escape, re.split(r"[-_\s]+", name))) + version + r"(?![a-z0-9])", re.I)
 
 
 def _stem(word):
@@ -88,16 +88,26 @@ def _stem(word):
     return word[:-3] + "y" if word.endswith("ies") else word[:-1] if word.endswith("s") and not word.endswith("ss") and len(word) > 4 else word
 
 
+_TOLD = re.compile(r"\"\"\"[\s\S]*?(?:\"\"\"|$)|\'\'\'[\s\S]*?(?:\'\'\'|$)|/\*[\s\S]*?(?:\*/|$)|(?m:(?:^|\s)(?://|#(?!\s*(?:include|define|if|endif|pragma))).*$)")
+_QUOTED = re.compile(r"\"(?:[^\"\\\n]|\\.)*\"|(?<!\w)\'(?:[^\'\\\n]|\\.)*\'(?!\w)")
+
+
 def _uses(name, known, function):
-    """How often a function shows the technique."""
-    text = f"{function.excerpt.source.path}\n{function.name}\n{function.excerpt.text}"
-    if not known:
-        return len(_spelling(name).findall(text))
+    """How often a function shows the technique. A comment counts when it names it in full, not when its words stand somewhere in it."""
+    place, text = f"{function.excerpt.source.path}\n{function.name}\n", function.excerpt.text
+    code = _TOLD.sub(" ", text)
+    if not known:   # an option called "--csv" or a message with the word is no use of it
+        return len(_spelling(name, r"\d?").findall(place + _QUOTED.sub(" ", code)))   # SQLite is sqlite3 in Python
+    text = place + text
     for spelled, short in _SHORT.items():   # what people write in a résumé and what code calls it
-        if re.fullmatch(spelled, name, re.I) and (count := len(re.findall(short, text, re.I))):
-            return count
+        if re.fullmatch(spelled, name, re.I):
+            if count := len(re.findall(short, text, re.I)):
+                return count
+            if spelled.startswith("append"):   # both words are common, so they prove nothing apart
+                return 0
+    named, text = len(_spelling(name).findall(text)), place + code
     counts = [len(re.findall(re.escape(_stem(part)), text, re.I)) for part in re.split(r"[-\s]+", name) if part.casefold() not in {"number", "of"}]
-    return min(counts, default=0)
+    return max(named, min(counts, default=0))
 
 
 def technique(project, wrote=lambda excerpt: True):

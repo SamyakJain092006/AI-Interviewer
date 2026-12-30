@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 from collections.abc import Collection
 from dataclasses import dataclass, field
+import os
 from pathlib import Path, PurePosixPath
 import re
 from time import monotonic
@@ -55,7 +56,14 @@ _NON_REQUIREMENT_SECTIONS = {"about", "about us", "about the role", "benefits", 
                              "how to apply", "responsibilities", "what we offer"}
 
 
-_JOB_ITEM = re.compile(r"^(?:[-*•–●○▪◦‣∙■➢➤+]|\(?\d{1,2}[.)])\s+(.+)$")
+_JOB_ITEM = re.compile(r"^(?:[-*•–●○▪◦‣∙■□➢➤➔→✓✔✅☑»›+]\ufe0f?|\(?\d{1,2}[.)]|\(?[A-Za-z][.)])\s+(.+)$")
+# "Requirements: Python, SQL, Git." on one line.
+_ON_ONE_LINE = re.compile(r"^(?:[-*•]\s+)?\**([A-Za-z][A-Za-z' -]{2,40}?)\**\s*:\**\s*(\S.*[^:\s])$")
+_LEVEL_CELL = re.compile(r"^(?:(must)|(nice|good|bonus|preferred|optional|plus))\b.{0,12}$|^(required|mandatory|essential|yes)$", re.I)
+# What a person is, and not what they can do. No question, level or rank may rest on it.
+_ABOUT_PERSON = re.compile(r"\b(?:age[ds]?|years old|gender|(?:fe)?males?|m[ae]n only|wom[ae]n only|(?:un)?married|marital|religio\w+|castes?|pregnan\w+|sexual orientation|"
+                           r"ethnic\w*|skin colou?r|disabilit\w+|nationality|citizen\w*|residents? of|residing in|native speakers?|"
+                           r"graduate[sd]? (?:from|of) (?!an? )|alumn\w+|tier[- ]?(?:1|one) (?:college|institute|universit)\w*)\b", re.I)
 _NICE_HEADING = re.compile(r"\b(?:nice|good|great)[- ]to[- ]haves?\b|\bpreferred\b|\bbonus\b|\bdesir(?:ed|able)\b|\boptional\b|\ba plus\b|\bpluses\b", re.I)
 _MUST_HEADING = re.compile(r"\brequire(?:d|ments?)\b|\bqualifications?\b|\bmust[- ]haves?\b|\bessentials?\b|\bwho you are\b|\babout you\b|\byour (?:profile|skills|background)\b"
                            r"|\b(?:what|skills) (?:you|we)\b.{0,20}\b(?:need|bring|have|looking for|look for|expect)\b|\bskills?(?: (?:and|&) \w+)?$", re.I)
@@ -70,7 +78,22 @@ def _priority(label):
 
 def requirements(job: str) -> dict[str, str]:
     """Return concrete requirements from the lists under headings that ask for something, or from any other list when no heading does."""
-    return _requirements(job) or _plain_requirements(job) or _requirements(job, start="must") or _spoken_requirements(job)
+    return {text: priority for text, priority in _read_requirements(job).items() if not _ABOUT_PERSON.search(text)}
+
+
+def personal_lines(job: str) -> list[str]:
+    """Lines of the advert that ask who the candidate is. They are left out, and the brief says so."""
+    return [text for text in _read_requirements(job) if _ABOUT_PERSON.search(text)]
+
+
+def _read_requirements(job: str) -> dict[str, str]:
+    found = {}
+    for read in (_requirements, _plain_requirements, lambda text: _requirements(text, start="must")):
+        items = read(job)
+        if "must" in items.values():
+            return items
+        found = found or items   # only nice-to-haves: the must-haves may stand in a layout that this reader does not know
+    return {**{text: priority for text, priority in _spoken_requirements(job).items() if priority == "must" or not found}, **found}
 
 
 _ABOUT_THEM = re.compile(r"^(?:we|our|us|at|as|across|through|join|enjoy|grab|why|great|hiring|all qualified|the opportunity)\b(?!.*\bexperience\b)|^you will be offered\b|\bequal\b.{0,20}\bopportunit"
@@ -117,14 +140,26 @@ def _requirements(job: str, start: str | None = None) -> dict[str, str]:
     entries = []
     priority = start
     continuation_indent = None
-    for raw in job.splitlines():
+    lines = job.splitlines()
+    for number, raw in enumerate(lines):
         line = raw.strip()
+        if row := _table_row(line):
+            entries.append(row)
+            continuation_indent = None
+            continue
+        if (listed := _ON_ONE_LINE.fullmatch(line)) and len(raw) - len(raw.lstrip()) < 2 and (asked := _priority(listed[1].strip().casefold())) and (
+                len(items := _listed_items(listed[2])) > 1 or items and listed[1].strip().casefold() in _PRIORITIES):   # not "Travel required: none"
+            entries += [(item, asked) for item in items]
+            continuation_indent = None
+            continue
         heading = _HEADING.fullmatch(line)
         title = heading.group(2) if heading else line
         label = title.rstrip(":").strip("*_ ").rstrip(":").strip().casefold()
         bullet = _JOB_ITEM.fullmatch(line)
         indent = len(raw) - len(raw.lstrip())
-        if not bullet and (label in _PRIORITIES or (heading or line.endswith((":", "**")) and not indent) and _priority(label)):
+        # "What we need" with nothing behind it, and a list below.
+        titled = heading or line.endswith((":", "**")) or (not re.search(r"[.;,!]$", line) and _JOB_ITEM.fullmatch(next(filter(None, map(str.strip, lines[number + 1:])), "")))
+        if not bullet and (label in _PRIORITIES or titled and not (indent and not heading) and _priority(label)):
             priority = _priority(label)
             continuation_indent = None
         elif heading or (not bullet and not indent
@@ -139,10 +174,26 @@ def _requirements(job: str, start: str | None = None) -> dict[str, str]:
             entries.append((f"{previous} {line}", section))
         elif line:
             continuation_indent = None
-    items = {}
+    found = {}
     for name, priority in entries:
-        items.setdefault(name, priority)
-    return items
+        found.setdefault(name, priority)
+    return found
+
+
+def _table_row(line: str) -> tuple[str, str] | None:
+    """A requirement from a table row such as "| Python | must |"."""
+    cells = [cell.strip(" *") for cell in line.strip("|").split("|")] if line.startswith("|") else []
+    level = next((match for cell in cells if (match := _LEVEL_CELL.search(cell))), None)
+    named = [cell for cell in cells if cell and not _LEVEL_CELL.search(cell) and re.search(r"[A-Za-z]{2}", cell)]
+    return (named[0], "nice" if level[2] else "must") if level and named else None
+
+
+def _listed_items(text: str) -> list[str]:
+    """"Python, SQL and Git." is three requirements. A sentence stays one."""
+    parts = [part.strip(" .") for part in re.split(r"[,;]\s*(?:and\s+)?|\s+and\s+(?=\S+\s*\.?$)", text) if part.strip(" .")]
+    if len(parts) < 2 or any(len(part.split()) > 4 for part in parts):
+        parts = [text.strip()]
+    return [part for part in parts if not re.fullmatch(r"[\d+ -]*(?:years?|months?)?(?: of experience)?", part, re.I)]
 
 
 @dataclass(frozen=True)
@@ -456,6 +507,7 @@ class Preparation:
     projects: tuple[PreparedProject, ...]
     requirements: dict[str, str]
     resume_text: str = ""
+    personal: tuple[str, ...] = ()   # lines of the advert about who the candidate is, left out
 
 
 def _reading_order(path: str) -> tuple:
@@ -578,6 +630,10 @@ def _overview(repository: PreparedRepository) -> tuple[str, list[dict]]:
         statements.append({"text": f"The main source files are {', '.join(source.path for source in largest)}.",
                            "evidence": [{"type": "code", "repo": source.repo, "path": source.path,
                                          "start_line": 1, "end_line": len(source.lines)} for source in largest]})
+    elif not own and repository.sources:
+        parts.append("No source code is committed in it.")
+        statements.append({"text": "The repository holds no source code, so nothing about how it works can be checked.", "evidence": [
+            {"type": "commit", "repo": repository.snapshot.repo, "commit": repository.snapshot.commit}]})
     if repository.coverage["omitted_sources"]:
         omitted = len(repository.coverage["omitted_sources"])
         parts.append(f"{omitted} file{' was' if omitted == 1 else 's were'} not read (size or type limits).")
@@ -617,6 +673,26 @@ def no_build(build: dict) -> bool:
     return "status" not in build or build.get("build_command", "").strip() in {"true", ":"}
 
 
+_ERROR_LINE = re.compile(r"\b(?:error|fatal|exception|cannot find|not found|no such file|undefined reference|unresolved|failed)\b|\b\w+Error\b", re.I)
+
+
+def outside_project(line: str) -> bool:
+    """Whether a failed build is about the machine: a missing tool, no network, no room."""
+    return re.search(r"(?:command|program) not found|not recognized as an internal|time[d ]*-?out|download\w*|could not resolve|unable to (?:resolve|access|connect)|connection|network|"
+                     r"certificate|no space left|killed|permission denied|registry|unreachable|offline", line, re.I) is not None
+
+
+def build_error(build: dict) -> str:
+    """The line of the failed build's log that names the cause: the first with an error, not the closing summary."""
+    try:
+        text = read_text(build["build_log_path"])[:262144]
+    except (KeyError, OSError, TypeError):
+        return ""
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    found = [line for line in lines if _ERROR_LINE.search(line) and not re.match(r"(?:make|ninja|cmake|npm)\b.*(?:Error \d|failed|ERR!\s*$)|=+|\d+ (?:errors?|warnings?)\b|.*:$", line, re.I)]
+    return (found or lines[-1:] or [""])[0][:200].rstrip()
+
+
 def _build_statements(build: dict) -> tuple[str, str, list[dict]]:
     status = build.get("status", "unknown")
     if status == "unknown" or no_build(build):   # the harness still wants the given status passed on
@@ -624,6 +700,9 @@ def _build_statements(build: dict) -> tuple[str, str, list[dict]]:
     evidence = {"type": "build", "repo": build["repo"]}
     statements = [{"text": f"Build result: {status}.", "evidence": [evidence]}]
     if status == "failure":
+        if said := build_error(build):
+            aside = " That is about the machine that built it and says nothing about the project." if outside_project(said) else ""
+            statements = [{"text": f"Build result: failure. The log says: \"{said}\".{aside}", "evidence": [{**evidence, "quote": said}]}]
         return status, "not_run", statements
     exit_code = build.get("run_exit_code")
     if exit_code is None:
@@ -657,12 +736,18 @@ def timeline(repository: PreparedRepository) -> dict:
     return {"commit_count": len(commits), "complete": history.complete, "reason": history.reason, **span}
 
 
+def read_text(path) -> str:
+    """The text of a supplied file. Bytes that are not UTF-8 are replaced as the harness does it, so that quotes agree."""
+    return Path(path).read_text(encoding="utf-8", errors="replace").removeprefix("\ufeff")
+
+
 def prepare(resume: dict, repos: list[dict], job_description: dict, build_results: list[dict]) -> Preparation:
     """Match, inspect and prioritize the résumé's projects using pinned local Git data."""
-    resume_text = Path(resume["text_path"]).read_text(encoding="utf-8")
+    resume_text = read_text(resume["text_path"])
     links = pdf_links(resume.get("pdf_path"))
     matches = match_projects(resume_text, repos, links)
-    priorities = requirements(Path(job_description["path"]).read_text(encoding="utf-8"))
+    job = read_text(job_description["path"])
+    priorities = requirements(job)
     builds = {item["repo"]: item for item in build_results}
     descriptors = {repo["name"]: repo for repo in repos}
     projects = []
@@ -701,7 +786,7 @@ def prepare(resume: dict, repos: list[dict], job_description: dict, build_result
             history = ownership.history_statement()
             if history is not None:
                 statements.append(history)
-            for claim in match.claims:
+            for claim in match.claims if os.environ.get("AI_INTERVIEWER_TEST_PROBES") else ():   # written for one sample, for the tests only
                 probe = find_status_probe(claim.text, repository.sources)
                 if probe is not None:
                     break
@@ -726,4 +811,4 @@ def prepare(resume: dict, repos: list[dict], job_description: dict, build_result
         projects.append(PreparedProject(match, brief, repository, probe, priority,
                                         ownership, connections, claim_audit))
     return Preparation(tuple(sorted(projects, key=lambda project: (-project.priority[0], -project.priority[1], project.repository is None))),
-                       priorities, resume_text)
+                       priorities, resume_text, tuple(personal_lines(job)))

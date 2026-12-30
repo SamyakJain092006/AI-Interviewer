@@ -2,7 +2,7 @@
 
 The local baseline passed 155 unit tests and 28 verified Campus Eats runs. The public candidate 01 demo produced a valid report after zero turns. Estimates below are engineering time for an initial implementation or evidence pass. Review and T4 queue time are additional.
 
-Sources are the Starter Kit [protocol](../vendor/starter-kit/docs/PROTOCOL.md), [report format](../vendor/starter-kit/docs/REPORT_FORMAT.md), [samples](../vendor/starter-kit/docs/SAMPLES.md), and the project [benchmark checklist](AI_INTERVIEWER_BENCHMARK_CHECKLIST.md). Evidence on the current development slice comes from the [Phase 0 baseline](AI_INTERVIEWER_PHASE0_BASELINE.md).
+Sources are the Starter Kit [protocol](../../vendor/starter-kit/docs/PROTOCOL.md), [report format](../../vendor/starter-kit/docs/REPORT_FORMAT.md), [samples](../../vendor/starter-kit/docs/SAMPLES.md), and the project [benchmark checklist](../AI_INTERVIEWER_BENCHMARK_CHECKLIST.md). Evidence on the current development slice comes from the [Phase 0 baseline](AI_INTERVIEWER_PHASE0_BASELINE.md).
 
 ## Methods and reply fields
 

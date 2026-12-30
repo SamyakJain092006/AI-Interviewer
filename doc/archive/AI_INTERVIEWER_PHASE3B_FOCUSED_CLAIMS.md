@@ -32,7 +32,7 @@ python3 -I tests/heldout/score.py "$variants_dir"/adapter-{whole,focus,focus_str
 ## Local verification
 
 - `python3 -m unittest discover` passed all 169 tests. The new claim tests cover source offsets, selection, merging, the line budget, fallback, determinism, per-sentence evidence, instructions and the prompt cap.
-- All seven Campus Eats integration cases passed through both connections and both replays. The first launch passed an existing empty directory and exited before running any cases. The retry gave the runner a fresh path to create. [Integration run](../runs/phase3b/campus-eats-20261225T151022301716272)
+- All seven Campus Eats integration cases passed through both connections and both replays. The first launch passed an existing empty directory and exited before running any cases. The retry gave the runner a fresh path to create. [Integration run](../../runs/phase3b/campus-eats-20261225T151022301716272)
 - The notebook cells compiled, the pinned inputs matched the earlier run, and the embedded case data matched byte for byte. A local stubbed-model smoke test loaded once, wrote 450 rows per variant, and exercised the timing summary and comparison table. The legacy scorer reproduced the published baseline counts.
 - T4 accuracy, resource use and release gates await the Kaggle run. The runtime setting is `whole`.
 

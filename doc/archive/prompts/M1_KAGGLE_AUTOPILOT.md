@@ -2,9 +2,9 @@
 
 To start a fresh Codex session, paste one line:
 
-> Read `doc/prompts/M1_KAGGLE_AUTOPILOT.md` in `/home/samyak/git/AI Interviewer` and carry it out from start to finish. Follow `AGENTS.md`.
+> Read `doc/archive/prompts/M1_KAGGLE_AUTOPILOT.md` in `/home/samyak/git/AI Interviewer` and carry it out from start to finish. Follow `AGENTS.md`.
 
-Written 2026-12-21. It replaces the manual Kaggle click-through steps in `doc/prompts/M1_MODEL_FEASIBILITY_BUILD.md` §7 and `doc/prompts/M1B_MODEL_TUNING.md` Part 3. Everything else in those two documents still applies, including their guardrails.
+Written 2026-12-21. It replaces the manual Kaggle click-through steps in `doc/archive/prompts/M1_MODEL_FEASIBILITY_BUILD.md` §7 and `doc/archive/prompts/M1B_MODEL_TUNING.md` Part 3. Everything else in those two documents still applies, including their guardrails.
 
 ---
 
@@ -21,10 +21,10 @@ When something breaks, you fix it locally, verify the fix locally, re-upload, an
 ## 1. Read first
 
 1. `AGENTS.md`. Never write, draft or edit `RESEARCH.md` or `SOLUTION.md`; the hackathon forbids AI help with them.
-2. `doc/prompts/M1_MODEL_FEASIBILITY_BUILD.md`: the M1 design, the stage S and F case sets, the metrics, the **gates** and the **finalist rule**. Gates and rules are frozen; you run them, you never change them.
-3. `doc/prompts/M1B_MODEL_TUNING.md`: the settings-tuning design and its guardrails.
-4. `doc/prompts/M1_MODEL_CANDIDATES.json`: the 28 pinned models, waves and download groups.
-5. `doc/AI_INTERVIEWER_M1_WAVE_A_CHANGES.md`: how wave A was added to the registry. Wave B follows the same pattern.
+2. `doc/archive/prompts/M1_MODEL_FEASIBILITY_BUILD.md`: the M1 design, the stage S and F case sets, the metrics, the **gates** and the **finalist rule**. Gates and rules are frozen; you run them, you never change them.
+3. `doc/archive/prompts/M1B_MODEL_TUNING.md`: the settings-tuning design and its guardrails.
+4. `doc/archive/prompts/M1_MODEL_CANDIDATES.json`: the 28 pinned models, waves and download groups.
+5. `doc/archive/AI_INTERVIEWER_M1_WAVE_A_CHANGES.md`: how wave A was added to the registry. Wave B follows the same pattern.
 6. `doc/AI_INTERVIEWER_BENCHMARK_CHECKLIST.md` §5: the performance limits.
 
 ## 2. Environment facts (verified 2026-12-21)
@@ -81,7 +81,7 @@ The phase of the measure notebook is set **without editing its cells**: insert o
   - `…_EMBEDDING_METRICS_BENCHMARK.md` (cosine vs raw dot vs Manhattan);
   - `…_RETRIEVAL_KAGGLE_RESULTS.md` (B vs C2 confirm).
 - Use each contract's own decision rule and recompute medians and nearest-rank p95 from the raw rows.
-- Write `doc/AI_INTERVIEWER_RETRIEVAL_DEC7_KAGGLE_RESULTS.md`. If a zip shows that a run broke rather than produced results, record that; don't rerun retrieval unless its §7 budget line allows it.
+- Write `doc/archive/AI_INTERVIEWER_RETRIEVAL_DEC7_KAGGLE_RESULTS.md`. If a zip shows that a run broke rather than produced results, record that; don't rerun retrieval unless its §7 budget line allows it.
 
 ### Phase 1: M1 Stage S, wave A (12 models, groups WA-1 to WA-4)
 Fix the ensurepip failure from §3 first. Then, for each group, in this order: **WA-3** (holds the baseline), WA-4 (the existing Dataset holds it, so no fetch is needed), WA-1, WA-2.
@@ -94,7 +94,7 @@ Fix the ensurepip failure from §3 first. Then, for each group, in this order: *
 3. **Repro.** If smoke setup succeeded (`setup.json` `ok: true`, `phase-exit.json` exit 0), push a repro kernel with the same inputs and `PHASE = "repro"`. Download and triage.
 
 ### Phase 2: M1 Stage S, wave B (16 models)
-1. **Extend the registry the same way wave A was extended** (`doc/AI_INTERVIEWER_M1_WAVE_A_CHANGES.md`). Samyak already approved wave B with the same code.
+1. **Extend the registry the same way wave A was extended** (`doc/archive/AI_INTERVIEWER_M1_WAVE_A_CHANGES.md`). Samyak already approved wave B with the same code.
    - Add the 16 wave B entries from `M1_MODEL_CANDIDATES.json` to `ai_interviewer/llm/models.json`, with `group`, `candidate_key` and `role`.
    - Verify every GGUF name, size and sha256 at the pinned revision through the Hugging Face tree API. A mismatch is a hard stop for that model only: mark it `unpinnable` and continue.
    - Add tokenizer and chat-template pins, and the thinking-off method from the candidates file. Keep `template_date` pinned.
@@ -126,7 +126,7 @@ Stage F includes the full repeat checks (in process, after restart, reordered), 
 
 ### Phase 5: M1b settings tuning (the finalists)
 This phase is allowed only within the GPU budget in §7.
-1. **Part 1: settings cards** (web research, no GPU), for the finalists only, exactly as in `M1B_MODEL_TUNING.md` Part 1. Write them to `doc/AI_INTERVIEWER_M1B_SETTINGS_CARDS.md`.
+1. **Part 1: settings cards** (web research, no GPU), for the finalists only, exactly as in `M1B_MODEL_TUNING.md` Part 1. Write them to `doc/archive/AI_INTERVIEWER_M1B_SETTINGS_CARDS.md`.
 2. **Parts 2–3: one factor at a time** against the Stage S base settings, on the same cases, with retrieval loaded. Use only the factors and variants in `M1B_MODEL_TUNING.md` §3 Part 2:
    - quant one level up and one level down;
    - KV cache f16 vs q8_0;
@@ -232,7 +232,7 @@ Append to `doc/AI_INTERVIEWER_M1_RUN_LOG.md`. Create it if absent; otherwise onl
 - for every fix: the failure, its root cause, the change, the test added, and the new package digest.
 
 ### At the end
-Write `doc/AI_INTERVIEWER_M1_FINAL_RESULTS.md`, then give Samyak **one** message in simple terms that contains:
+Write `doc/archive/AI_INTERVIEWER_M1_FINAL_RESULTS.md`, then give Samyak **one** message in simple terms that contains:
 
 1. **What ran.** Every stage, with PASS / FAIL / BLOCKED / SKIPPED-budget, and GPU hours used.
 2. **Stage S table, all 28 models.** Columns:

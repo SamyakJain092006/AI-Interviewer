@@ -38,14 +38,14 @@ You are continuing Samyak Jain's AI Interviewer for the IICPC AI Hackathon in `/
 
 ## 2. Read these first (in this order)
 
-1. `AGENTS.md`, `doc/AI_INTERVIEWER_CODEX_HANDOFF.md`, `doc/AI_INTERVIEWER_EXECUTION_WORKFLOW.md`.
+1. `AGENTS.md`, `doc/AI_INTERVIEWER_CODEX_HANDOFF.md`, `doc/archive/AI_INTERVIEWER_EXECUTION_WORKFLOW.md`.
 2. `vendor/starter-kit/docs/PROTOCOL.md`, `REPORT_FORMAT.md`, `REFERENCE.md`, `SAMPLES.md`: the official contract and what the grader expects.
-3. `doc/AI_INTERVIEWER_BENCHMARK_CHECKLIST.md`, `doc/AI_INTERVIEWER_ARCHITECTURE_AND_VERIFICATION.md`, `doc/AI_INTERVIEWER_REPORT_AND_LIVE_COVERAGE.md`, `doc/AI_INTERVIEWER_PREPARATION_DESIGN.md`.
+3. `doc/AI_INTERVIEWER_BENCHMARK_CHECKLIST.md`, `doc/archive/AI_INTERVIEWER_ARCHITECTURE_AND_VERIFICATION.md`, `doc/archive/AI_INTERVIEWER_REPORT_AND_LIVE_COVERAGE.md`, `doc/archive/AI_INTERVIEWER_PREPARATION_DESIGN.md`.
 4. Model-layer history, newest last:
-   - `doc/AI_INTERVIEWER_M1_FINAL_RESULTS.md`
-   - `doc/AI_INTERVIEWER_M1B_TUNING_RESULTS.md`
-   - `doc/AI_INTERVIEWER_TEST2B_RESULTS.md`
-   - `doc/AI_INTERVIEWER_VERDICT_FIXES.md`
+   - `doc/archive/AI_INTERVIEWER_M1_FINAL_RESULTS.md`
+   - `doc/archive/AI_INTERVIEWER_M1B_TUNING_RESULTS.md`
+   - `doc/archive/AI_INTERVIEWER_TEST2B_RESULTS.md`
+   - `doc/archive/AI_INTERVIEWER_VERDICT_FIXES.md`
    - `doc/AI_INTERVIEWER_PROMPT_FIXES_RESULTS.md`
    - `doc/AI_INTERVIEWER_CLAIM_WORKER_RESULTS.md`
 5. The **end** of `doc/AI_INTERVIEWER_M1_RUN_LOG.md`, which has the latest state and every Kaggle run.
@@ -108,7 +108,7 @@ You are continuing Samyak Jain's AI Interviewer for the IICPC AI Hackathon in `/
 4. If anything fails, stop and fix it, or report it, before going on.
 
 ### Phase 1: gap audit (no approval needed, documentation only)
-Write `doc/AI_INTERVIEWER_SUBMISSION_GAP_AUDIT.md` with a table: requirement → source (protocol, report format, checklist item, sample) → current status (met / partial / missing) → evidence (file:line or test) → effort estimate.
+Write `doc/archive/AI_INTERVIEWER_SUBMISSION_GAP_AUDIT.md` with a table: requirement → source (protocol, report format, checklist item, sample) → current status (met / partial / missing) → evidence (file:line or test) → effort estimate.
 - Cover every method in PROTOCOL.md and every field in REPORT_FORMAT.md.
 - Cover every scenario in the benchmark checklist.
 - Cover the submission format: it is a Kaggle notebook, and the evaluator's launch path is unknown, so design for pinned attached inputs and Internet Off from cell 1.
@@ -130,7 +130,7 @@ The code dataset must contain the current `ai_interviewer/`. Either create a new
 
 ### Phase 3: widen the interview (**original design work: write a proposal and get Samyak's approval before implementing**)
 The biggest gap is that the interview covers two behaviours of one file, and the report is always `Inconclusive`.
-1. Write `doc/AI_INTERVIEWER_COVERAGE_PROPOSAL.md`. For each area — question generation from any repository, ownership (git history), design reasoning, job fit, and an overall verdict — give the question, a simple baseline, a credible alternative, the evidence that would decide between them, and the cost. Reuse the existing designs in `doc/AI_INTERVIEWER_PREPARATION_DESIGN.md`, `AI_INTERVIEWER_REPORT_AND_LIVE_COVERAGE.md` and `AI_INTERVIEWER_ARCHITECTURE_AND_VERIFICATION.md`; much may already be planned there, and building what a doc already plans is not a new idea.
+1. Write `doc/AI_INTERVIEWER_COVERAGE_PROPOSAL.md`. For each area — question generation from any repository, ownership (git history), design reasoning, job fit, and an overall verdict — give the question, a simple baseline, a credible alternative, the evidence that would decide between them, and the cost. Reuse the existing designs in `doc/archive/AI_INTERVIEWER_PREPARATION_DESIGN.md`, `AI_INTERVIEWER_REPORT_AND_LIVE_COVERAGE.md` and `AI_INTERVIEWER_ARCHITECTURE_AND_VERIFICATION.md`; much may already be planned there, and building what a doc already plans is not a new idea.
 2. **Stop and ask Samyak** which items to build.
 3. Then implement the approved items one at a time. Each needs:
    - tests in `tests/test_*.py`;
@@ -170,11 +170,11 @@ Any model call must go through the existing safeguards: `accept()`, quote ground
 
 ## 7. Where to research
 
-- **llama.cpp and llama-cpp-python behaviour:** the pinned version is 0.3.37 (vendored llama.cpp `a956a852c`). Check GitHub issues and source at that tag; newer upstream may differ. Every flag used is cited in `doc/AI_INTERVIEWER_M1B_SETTINGS_CARDS.md`.
+- **llama.cpp and llama-cpp-python behaviour:** the pinned version is 0.3.37 (vendored llama.cpp `a956a852c`). Check GitHub issues and source at that tag; newer upstream may differ. Every flag used is cited in `doc/archive/AI_INTERVIEWER_M1B_SETTINGS_CARDS.md`.
 - **Model cards** at the pinned revisions in `ai_interviewer/llm/models.json`.
 - **Kaggle CLI:** `kaggle --help`, the `kaggle-api` GitHub README, and the CLI's own error text.
 - **Code-QA evaluation data:** `lailaelkoussy/swe-qa` on Hugging Face (Apache-2.0 per its card; revision `579a8e1220c46742213998a36ccbb26c8bd26468`), and `peng-weihan/SWE-QA-Bench` (reference answers only).
-- **Prior design research in this repo:** `doc/AI_INTERVIEWER_PRIOR_ART_FINDINGS.md`, `AI_INTERVIEWER_WORDING_FAIRNESS_RESEARCH.md`, `AI_INTERVIEWER_MANIPULATION_POLICY.md`, `AI_INTERVIEWER_RED_TEAM_PLAN.md`.
+- **Prior design research in this repo:** `doc/archive/AI_INTERVIEWER_PRIOR_ART_FINDINGS.md`, `AI_INTERVIEWER_WORDING_FAIRNESS_RESEARCH.md`, `AI_INTERVIEWER_MANIPULATION_POLICY.md`, `AI_INTERVIEWER_RED_TEAM_PLAN.md`.
 - When an external source contradicts a measured result here, trust the measurement on our T4. Record the contradiction as an open question.
 
 ## 8. Reporting

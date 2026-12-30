@@ -186,6 +186,25 @@ class GistTests(unittest.TestCase):
         found = self.judged((0.2, 0.0, 0.0, 0.8, 0.0), given="blind+first")
         self.assertAlmostEqual(found.judgement.correct, (0.2 + 0.999) / 2, places=3)
 
+    def test_a_change_is_graded_without_notes(self):
+        seen = []
+
+        class Graded(Scores):
+            def complete(self, prompt, **options):
+                raise AssertionError("no notes are needed")
+
+            def choice_probs(self, prompt, prefix, choices, *, deadline_s=19):
+                seen.append(prompt)
+                return dict(zip(choices, (0.4, 0.2, 0.4, 0.0, 0.0))) if prefix == '{"grade": "' else super().choice_probs(prompt, prefix, choices, deadline_s=deadline_s)
+
+        judge = NotesJudge(Graded(0.999, 0.9), PromptRenderer(lambda system, user: system + user, len), THRESHOLDS, gist_input="both", gist_mark=0.68, proposal_mark=0.4)
+        source = SourceExcerpt(SourceFile("r", "c", "a.py", "def f(x):\n    return x\n"), 2, 2, "    return x")
+        for purpose in ("adapt", "next"):
+            judge.prepare(purpose, "How would you change f for lists?", source)
+            found = judge.propose(Request(1, "code:1", "How would you change f for lists?", "I would loop over the items.", source, purpose=purpose))
+            self.assertEqual((found.relation, found.failed, found.judgement.reading), ("supported", False, ""))
+        self.assertFalse(any('"notes"' in prompt for prompt in seen))
+
     def test_right_but_beside_the_question_is_partly_right(self):
         self.assertEqual(self.judged((0.9, 0.1, 0.0, 0.0, 0.0), complete=0.2).relation, "incomplete")
 

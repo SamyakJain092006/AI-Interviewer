@@ -6,7 +6,7 @@ How might we help a technical interviewer use ten questions to learn what a cand
 
 ## Direction
 
-Make a short interview outside Campus Eats the first success test for repository preparation. Use the CPU pipeline to take one résumé claim through matching, evidence retrieval, an opening question, a candidate answer, and a cited follow-up. Start on Parcel Tracker and evaluate on a separately labeled repository family held back from tuning. The existing Campus Eats tests are regressions for one behavior and one completed turn per case. [Campus Eats verifier](../../tests/campus_eats/README.md)
+Make a short interview outside Campus Eats the first success test for repository preparation. Use the CPU pipeline to take one résumé claim through matching, evidence retrieval, an opening question, a candidate answer, and a cited follow-up. Start on Parcel Tracker and evaluate on a separately labeled repository family held back from tuning. The existing Campus Eats tests are regressions for one behavior and one completed turn per case. [Campus Eats verifier](../../../tests/campus_eats/README.md)
 
 | Approach | Value | Risk |
 |---|---|---|

@@ -1,21 +1,24 @@
 """Find résumé claims that the repository does not back up, and turn each into something to ask about.
 
-Four fixed checks, with no model:
+Six fixed checks, with no model:
 1. A technology the résumé says was used, with no trace in the code, the configuration or the history.
 2. A licence or package file that names someone else as the author.
 3. A measured figure that no committed file or build result contains.
 4. In a team project, a claimed part whose code was mostly committed by other people.
+5. A build that failed, with the line of the log that says why.
+6. Dates, durations and numbers of commits that the history does not show.
 
 A gap is a question to ask, never a verdict. It cannot make anyone "Not Author".
 """
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import json
 from pathlib import PurePosixPath
 import re
 
 from .ownership import MAJORITY, _MATERIAL, _identity_key, _plain_name, compare_names, contact
-from .preparation import ResumeClaim
+from .preparation import ResumeClaim, build_error, outside_project
 from .repository import GitReadError
 from .retrieval import SourceExcerpt
 
@@ -75,7 +78,7 @@ _CONCEDED = re.compile(
 
 @dataclass(frozen=True)
 class ClaimGap:
-    kind: str                # planned, absent, open, credit, team, figure, language or missing
+    kind: str                # planned, absent, open, credit, team, figure, told (a figure that only a document gives), language, missing, build or time
     topics: tuple[str, ...]
     claims: tuple            # the ResumeClaim objects it concerns
     text: str                # one plain sentence for the brief
@@ -95,7 +98,8 @@ class ClaimGap:
         return {"planned": f"{place} lists {topics} as not done", "absent": f"no trace of {topics}", "open": f"nothing supplied shows {topics}",
                 "credit": f"{place} names {topics} as {'the copyright holder' if _PROSE.search(place) else 'its author'}", "team": "teammates committed most of a claimed part",
                 "figure": f"nothing supplied shows the figure \"{topics}\"", "language": f"the résumé lists {topics}, the code is {self.raw}",
-                "missing": f"{place} uses {topics}, which is not committed"}[self.kind]
+                "missing": f"{place} uses {topics}, which is not committed", "told": f"only {place} gives the figure \"{topics}\"",
+                "build": "the build failed", "time": f"the history does not show {topics}"}[self.kind]
 
     def questions(self, project):
         topics = _join(self.topics)
@@ -107,7 +111,13 @@ class ClaimGap:
             return (f"Your résumé says: \"{_short(self.claims[0].text)}\". In {project}, other people committed most of that code, "
                     f"for example {self.excerpt.source.path}. Which parts of it did you write yourself?",
                     f"How did your team split the work on {project}, and what did you decide yourself?")
-        if self.kind == "figure":
+        if self.kind == "build":
+            return (f"The supplied build of {project} failed: \"{_short(self.topics[0])}\". What is the cause, and what has to change so that it builds?",
+                    f"How did you build and run {project} on your own machine, step by step?")
+        if self.kind == "time":
+            return (f"Your résumé says {topics} for {project}, but {self.raw}. How did the work really go, and where was the code before that?",
+                    f"What was the first working version of {project}, and what did you add last?")
+        if self.kind in {"figure", "told"}:
             return (f"Your résumé gives the figure \"{topics}\" for {project}. How did you measure it, on what machine and with what input?",
                     f"What would someone have to run in {project} to see \"{topics}\" for themselves?")
         if self.kind == "language":
@@ -132,7 +142,14 @@ class ClaimGap:
         if self.kind == "team":
             return (f"The candidate's account is recorded. {self.raw}, so the history alone does not show this part as theirs.")
         if self.kind == "figure":
-            return f"The candidate's account is recorded. No committed file or build result shows the figure \"{topics}\"."
+            return f"The candidate's account is recorded. No committed document and no build result gives the figure \"{topics}\"."
+        if self.kind == "told":
+            return (f"The candidate's account is recorded. {self.excerpt.source.path} line {self.excerpt.first} gives the figure \"{topics}\". "
+                    "No supplied run shows how it was measured.")
+        if self.kind == "build":
+            return "The candidate's account is recorded. The supplied log shows that the build failed, and no later build was supplied."
+        if self.kind == "time":
+            return f"The candidate's account is recorded. In the history, {self.raw}, so the commits alone do not show {topics}."
         if self.kind == "language":
             return f"The candidate's account is recorded. The résumé lists {topics}, and the repository is written in {self.raw}."
         if self.kind == "missing":
@@ -155,6 +172,9 @@ class ClaimGap:
                 "team": f"The résumé claims a part of {project} that other people mostly committed.",
                 "credit": f"{project} names someone else as its author, so this asks what the candidate wrote.",
                 "figure": "The résumé gives a measured figure that nothing supplied can confirm.",
+                "told": "The résumé gives a measured figure, and the project only repeats it, so this asks how it was measured.",
+                "build": f"The supplied build of {project} failed, and an author can say why.",
+                "time": f"The résumé and the history of {project} tell a different story about the time or the amount of work.",
                 "language": f"The résumé and the repository of {project} name different languages.",
                 "missing": f"The code of {project} depends on a part that is not committed."}[self.kind]
 
@@ -340,7 +360,37 @@ def _credit_gap(project, candidate_names):
     return ClaimGap("credit", (person,), (), text, excerpt, f"{len(others)} other name(s), candidate not named")
 
 
-def _figure_gap(claims, build):
+_SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "billion": 1e9}
+
+
+def _spellings(figure):
+    """How a log or a document can write the same figure: 3.6 million reads/sec is also 3,600,000 and 3.6M."""
+    match = re.match(r"([\d,]*\d(?:\.\d+)?)\s*(k|thousand|million|billion)?\b", figure, re.I)
+    digits, scale = match[1].replace(",", ""), (match[2] or "").casefold()
+    found = {match[1], digits}
+    value = float(digits) * _SCALE.get(scale, 1)
+    if scale:
+        found = {f"{digits} {scale}", f"{digits}{scale}", f"{digits}{'b' if scale == 'billion' else 'm' if scale == 'million' else 'k'}"}
+    if value == int(value) and value >= 1000:
+        found |= {str(int(value)), f"{int(value):,}", f"{value / 1e3:g}k", *([f"{value / 1e6:g}M", f"{value / 1e6:g} million"] if value >= 1e6 else [])}
+    return found
+
+
+def _told(repository, figure):
+    """The line of a committed document that gives the figure. Small numbers need their unit beside them, because they occur everywhere."""
+    forms = _spellings(figure)
+    wide = [form for form in forms if len(re.sub(r"\D", "", form)) >= 4 or re.search(r"[a-z]", form, re.I)]
+    unit = re.sub(r"^[\d,.\s]+", "", figure)
+    patterns = [rf"(?<![\w.,]){re.escape(form)}(?![\d]|[.,]\d)" for form in wide] or [rf"(?<![\w.,]){re.escape(form)}\s*{re.escape(unit[:12])}" for form in forms if unit]
+    for source in sorted(repository.sources, key=lambda source: ("/" in source.path, source.path)):
+        if _PROSE.search(source.path) or source.path.casefold().endswith(".txt"):
+            for number, line in enumerate(source.lines, 1):
+                if any(re.search(pattern, line, re.I) for pattern in patterns):
+                    return SourceExcerpt(source, number, number, line)
+    return None
+
+
+def _figure_gap(claims, build, repository=None):
     for claim, claimed, recorded, line in test_counts(claims, build):
         if recorded != claimed:
             return ClaimGap("figure", (f"{claimed} tests",), (claim,), f"The résumé says {claimed} tests, and the supplied log says "
@@ -349,13 +399,15 @@ def _figure_gap(claims, build):
     for claim in claims:
         for match in _FIGURE.finditer(claim.text):
             figure = " ".join(match.group().split())
-            digits = re.match(r"[\d,.]+", figure).group().rstrip(".,")
-            forms = {digits, digits.replace(",", "")}
-            if any(re.search(rf"(?<![\d.,]){re.escape(form)}(?![\d]|[.,]\d)", build_text) for form in forms):
+            if any(re.search(rf"(?<![\d.,]){re.escape(form)}(?![\d]|[.,]\d)", build_text, re.I) for form in _spellings(figure)):
                 continue
             seen = ("The build and run output do not show it" if build_text and build.get("status") == "success"
                     else "The recorded build failed, so there is no run to compare it with" if build.get("status") == "failure"
                     else "There is no run output to compare it with")
+            told = _told(repository, figure) if repository is not None else None
+            if told is not None:
+                return ClaimGap("told", (figure,), (claim,), f"The résumé gives the figure \"{figure}\" ({claim.text.rstrip('.')}), and {told.source.path} line {told.first} gives it too. "
+                                f"{seen}, so ask how it was measured.", told, "in a document of the project, not in the build or run output")
             return ClaimGap("figure", (figure,), (claim,), f"The résumé gives the figure \"{figure}\" ({claim.text.rstrip('.')}). "
                             f"{seen}, so ask how it was measured.", None, "not in the build or run output")
     return None
@@ -485,10 +537,90 @@ def _language_gap(project):
 _LOCAL_IMPORT = {".js": r"""(?:from|require\(|import)\s*['"](\.{1,2}/[^'"]+)['"]""", ".go": r'^\s*(?:import\s+)?(?:[\w.]+\s+)?"([^"]+)"\s*$',
                  ".rs": r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;"}
 _LOCAL_IMPORT.update(dict.fromkeys((".jsx", ".ts", ".tsx", ".mjs"), _LOCAL_IMPORT[".js"]))
+_LOCAL_IMPORT.update(dict.fromkeys((".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".hh", ".hxx"), r'^\s*#\s*include\s+"([^"]+)"'))
 _MADE_BY_TOOLS = re.compile(r"generated|\bgen\b|\.pb|_pb2?|dist|build|out/|target|\.d$|config|version|bindings", re.I)
 
 
-def _missing_gap(project):
+_AMOUNT = r"(?:(\d{1,3})\+?|(an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))"
+_NUMBERS = dict(zip("one two three four five six seven eight nine ten eleven twelve".split(), range(1, 13))) | {"a": 1, "an": 1}
+# "over three months" says how long the work took. "for 3 days of data" does not, so the word before the number has to fit.
+_LASTED = re.compile(rf"\b(?:over|for|across|during|spent|took|within|in)\s+(?:about |around |nearly |almost |more than |the (?:last|past|course of) )?{_AMOUNT}[- ](week|month|year)s?\b"
+                     rf"(?!\s+(?:of|old|worth)\b)|\b{_AMOUNT}[- ](week|month|year)s? of (?:work|development|coding|building)\b", re.I)
+_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+_FROM_TO = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s*(\d{4})?\s*(?:-|–|—|to|until)\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s*(\d{4})\b", re.I)
+_COMMITS_CLAIMED = re.compile(r"\b(\d{2,5})\+?\s+commits\b", re.I)
+SPAN_SHARE = 0.25     # the commits cover less than this share of the claimed time
+LEAST_CLAIMED = 21    # days: shorter claims are too close to the noise of a history
+
+
+def dated_heading(resume_text, name):
+    """The line of the résumé that names the project, or the one below it, when it gives a time from month to month."""
+    lines = resume_text.splitlines()
+    place = next((number for number, line in enumerate(lines) if name and name.casefold() in line.casefold()), None)
+    return next((line.strip() for line in lines[place:place + 2] if _FROM_TO.search(line)), "") if place is not None else ""
+
+
+def _claimed_time(claims, heading):
+    """(the words of the résumé, days, the claim or the heading line) for the longest time that it gives for the project."""
+    found = []
+    for claim in claims:
+        for match in _LASTED.finditer(claim.text):
+            amount = match[1] or match[4] or _NUMBERS[(match[2] or match[5]).casefold()]
+            unit = (match[3] or match[6]).casefold()
+            found.append((int(amount) * {"week": 7, "month": 30, "year": 365}[unit], f"\"{match.group()}\"", claim))
+    if match := _FROM_TO.search(heading):
+        first, last = _MONTHS.index(match[1].casefold()[:3]), _MONTHS.index(match[3].casefold()[:3])
+        months = (int(match[4]) - int(match[2] or match[4])) * 12 + last - first
+        if months > 0:   # from January to March can be a little more than one month
+            found.append(((months - 1) * 30 + 2, f"\"{match.group()}\"", ResumeClaim(heading.strip(), heading.strip())))
+    return max(found, key=lambda item: item[0], default=None)
+
+
+def _time_gap(project, claims, heading=""):
+    """A claimed duration or number of commits that the complete history does not show. Work before the first commit is possible, so it is a question."""
+    details = project.ownership
+    if details is None or not details.commits or not details.complete_history:
+        return None
+    dates = sorted(entry.author_time for entry in details.commits)
+    days = (dates[-1] - dates[0]) / 86400
+
+    def day(seconds):
+        try:
+            return datetime.fromtimestamp(seconds, timezone.utc).date().isoformat()
+        except (ValueError, OverflowError, OSError):
+            return "an unknown date"
+
+    total, found = len(details.commits), []   # (words of the résumé, claim, what the history shows, an innocent reason)
+    said = _claimed_time(claims, heading)
+    if said is not None and said[0] >= LEAST_CLAIMED and days < SPAN_SHARE * said[0]:
+        first, last = day(dates[0]), day(dates[-1])
+        shows = ("the only commit is" if total == 1 else "both commits are" if total == 2 else f"all {total} commits are") + (f" from {first}" if first == last else f" between {first} and {last}")
+        found.append((said[1], said[2], shows, "Work before the first commit"))
+    for claim in claims:
+        if (match := _COMMITS_CLAIMED.search(claim.text)) and total < 0.8 * int(match[1]):
+            found.append((f"\"{match.group()}\"", claim, f"the repository has {total} commit{'s' * (total != 1)}", "A squashed or moved history"))
+    if not found:
+        return None
+    text = " ".join(f"The résumé says {words}, and {shows}. {reason} can explain this, so ask." for words, _, shows, reason in found)
+    return ClaimGap("time", (found[0][0],), tuple(dict.fromkeys(claim for _, claim, _, _ in found)), text, None, found[0][2])
+
+
+def _build_gap(build):
+    said = build_error(build) if build.get("status") == "failure" else ""
+    if not said or outside_project(said):
+        return None
+    return ClaimGap("build", (said,), (), f"The supplied build failed. The log says: \"{said}\". Ask for the cause.", None, "status failure")
+
+
+def _own_header(name, file, project, build):
+    """Whether a header that is not committed belongs to the project: the failed build misses it, or it is named after a file beside it."""
+    if build.get("status") == "failure" and name in _build_text(build):
+        return True
+    stems = {PurePosixPath(source.path).stem.casefold() for source in project.repository.sources if PurePosixPath(source.path).parent == file.parent}
+    return "/" not in name and PurePosixPath(name).stem.casefold() in stems
+
+
+def _missing_gap(project, build={}):
     """A module that the committed code imports from its own project and that is not committed."""
     paths, limit = project.repository.snapshot.source_paths()
     if limit is not None:
@@ -509,7 +641,7 @@ def _missing_gap(project):
             continue
         for number, line in enumerate(source.lines, 1):
             match = re.search(pattern, line)
-            if match is None or line.lstrip().startswith(_COMMENT) or _MADE_BY_TOOLS.search(match[1]):
+            if match is None or line.lstrip().startswith(_COMMENT) and "include" not in line or _MADE_BY_TOOLS.search(match[1]):
                 continue
             name = match[1]
             if file.suffix == ".go":
@@ -524,6 +656,12 @@ def _missing_gap(project):
                     continue   # another file can be a leftover that no build reads
                 base = file.parent
                 if any((base / option).as_posix().casefold() in known for option in (f"{name}.rs", f"{name}/mod.rs")):
+                    continue
+            elif file.suffix.casefold() in {".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".hh", ".hxx"}:
+                # An include path can point anywhere, so only a file name that no committed file has is missing. Libraries are often
+                # written in quotes too: a name that the project uses only once, or that has a folder in front, says too little.
+                wanted = PurePosixPath(name).name.casefold()
+                if any(PurePosixPath(path).name == wanted for path in known) or not _own_header(name, file, project, build):
                     continue
             else:
                 parts = list(file.parent.parts)
@@ -544,7 +682,7 @@ def _missing_gap(project):
     return None
 
 
-def find_gaps(project, claims, build, candidate_names, excerpts_for, shares=()):
+def find_gaps(project, claims, build, candidate_names, excerpts_for, shares=(), heading=""):
     """Every gap of one project, the most telling first, with the planned lines behind the first kind."""
     if project.repository is None:
         return []
@@ -555,12 +693,21 @@ def find_gaps(project, claims, build, candidate_names, excerpts_for, shares=()):
     team = _team_gap(project, shares) if shares else None
     credit = _credit_gap(project, candidate_names)
     try:
-        language, missing = _language_gap(project), _missing_gap(project)
+        language, missing = _language_gap(project), _missing_gap(project, build)
     except GitReadError:
         language = missing = None
     settled = {claim for gap, _ in technology if gap.contradicted for claim in gap.claims}
-    figure = _figure_gap([claim for claim in claims if claim not in settled], build)
-    if figure is not None:
+    # A missing file that the log names explains the failed build, so one of the two is enough.
+    failed = None if missing is not None and build.get("status") == "failure" and missing.topics[0] in _build_text(build) else _build_gap(build)
+    if missing is not None and failed is None and build.get("status") == "failure":
+        missing = ClaimGap(**{**missing.__dict__, "text": f"{missing.text} The supplied build failed because of it: \"{build_error(build)}\"."})
+    time = _time_gap(project, claims, heading)
+    figure = _figure_gap([claim for claim in claims if claim not in settled], build, project.repository)
+    if failed is not None:
+        failed = ClaimGap(**{**failed.__dict__, "excerpt": excerpt_for(failed.topics[0])})
+    if time is not None:
+        time = ClaimGap(**{**time.__dict__, "excerpt": excerpt_for(time.claims[0].text)})
+    if figure is not None and figure.excerpt is None:
         figure = ClaimGap(**{**figure.__dict__, "excerpt": excerpt_for(figure.claims[0].text)})
-    return [(gap, planned) for gap, planned in ((credit, []), (language, []), *technology, (team, []), (missing, []), (figure, []))
+    return [(gap, planned) for gap, planned in ((credit, []), (language, []), *technology, (team, []), (missing, []), (failed, []), (time, []), (figure, []))
             if gap is not None]

@@ -2,7 +2,7 @@
 
 Compiled 2026-12-27, updated 2026-12-28 after the final verification, by Claude Code from the records in `doc/` and `runs/`. This is a list of facts with pointers. It has no prose for the submission and makes no decisions. Every number is copied from the linked record; open the record before quoting it. "AI-drafted labels" means labels made by blinded Claude subagents and not yet checked by a person.
 
-Companion: `doc/AI_INTERVIEWER_EVIDENCE_PACK.md` (final system state and headline results).
+Companion: `doc/archive/AI_INTERVIEWER_EVIDENCE_PACK.md` (final system state and headline results).
 
 **Start here for the submitted system:** part C7 below (27 and 28 December), `AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md` section 22 (final test) and `LATENCY_REPORT.md`. Parts C1 to C6 are the way there: they measure earlier versions and stay valid for the version they name. "Night" below means `AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md`, "Unseen" means `AI_INTERVIEWER_UNSEEN_AND_REALISTIC.md`. Files under `runs/` are on Samyak's computer only and are not in the Git repository.
 
@@ -18,7 +18,7 @@ Companion: `doc/AI_INTERVIEWER_EVIDENCE_PACK.md` (final system state and headlin
 | 4 | Dec 7 (rescored Dec 21) | Retrieval benchmarks on Kaggle T4 (B, C2, A, C5, top-two packing, similarity metric) | `AI_INTERVIEWER_RETRIEVAL_DEC7_KAGGLE_RESULTS.md` |
 | 5 | Dec | Report presentation research and pilot; wording-fairness study | `AI_INTERVIEWER_REPORT_RESEARCH_AND_EXPERIMENTS.md`, `AI_INTERVIEWER_REPORT_AND_LIVE_COVERAGE.md`, `AI_INTERVIEWER_WORDING_FAIRNESS_RESEARCH.md` |
 | 6 | Dec | Independent review fixes F1–F7 with before/after tests | `AI_INTERVIEWER_REVIEW_FIX_VERIFICATION.md` |
-| 7 | Dec 9–24 | M1 model feasibility: 28-model inventory, Stage S screen, finalists, Stage F | `AI_INTERVIEWER_M1_WAVE_A_CHANGES.md`, `AI_INTERVIEWER_M1_RUN_LOG.md`, `AI_INTERVIEWER_M1_FINAL_RESULTS.md`, `prompts/M1_MODEL_CANDIDATES.json`, `prompts/M1_MODEL_FEASIBILITY_BUILD.md` |
+| 7 | Dec 9–24 | M1 model feasibility: 28-model inventory, Stage S screen, finalists, Stage F | `AI_INTERVIEWER_M1_WAVE_A_CHANGES.md`, `AI_INTERVIEWER_M1_RUN_LOG.md`, `AI_INTERVIEWER_M1_FINAL_RESULTS.md`, `archive/prompts/M1_MODEL_CANDIDATES.json`, `prompts/M1_MODEL_FEASIBILITY_BUILD.md` |
 | 8 | Dec 24–25 | M1b settings tuning (Granite 3B, Mellum) | `AI_INTERVIEWER_M1B_SETTINGS_CARDS.md`, `AI_INTERVIEWER_M1B_TUNING_RESULTS.md` |
 | 9 | Dec 24–25 | Test 2 (template answers) and Test 2b (SWE-QA true/false answers) | `AI_INTERVIEWER_TEST2_LABELLING_GUIDE.md`, `AI_INTERVIEWER_M1B_TUNING_RESULTS.md` §Test 2, `AI_INTERVIEWER_TEST2B_RESULTS.md` |
 | 10 | Dec 25 | Verdict fixes (quote grounding, unconfirmed model verdicts) | `AI_INTERVIEWER_VERDICT_FIXES.md` |
@@ -100,7 +100,7 @@ Companion: `doc/AI_INTERVIEWER_EVIDENCE_PACK.md` (final system state and headlin
 
 ### C2. Model feasibility M1 (Kaggle T4, Dec 21–24; `AI_INTERVIEWER_M1_RUN_LOG.md`)
 
-- Inventory: 28 models in wave A (WA-1…4) and wave B (WB-1…6) (`prompts/M1_MODEL_CANDIDATES.json`).
+- Inventory: 28 models in wave A (WA-1…4) and wave B (WB-1…6) (`archive/prompts/M1_MODEL_CANDIDATES.json`).
 - Gates: VRAM ≤ 10 GB with retrieval, RAM ≤ 12 GB, per-style p95 ≤ 10 s and max < 20 s, 100% schema validity, byte-exact repeats including restart, thinking off.
 - Stage S: 10 models passed every gate (incl. Jamba2-3B after its rerun); 4 failed only p95 (M-A 10.15 s, Granite 8B 11.11 s, GLM-4-9B 12.44 s, Kanana-1.5-8B 12.04 s).
 - Finalists by the frozen rule (quote exactness, then injection flips, then p95, then VRAM, plus the best uncovered size class): Kanana-1.5-2.1B, OLMo-3-7B, Granite 4.2 3B, Mellum 2.1 12B-A2.5B.
@@ -197,7 +197,7 @@ For the judge, first-function, speed and notes-length comparisons the decision r
 
 ---
 
-### C8. Versions 2 and 2.1 (28 to 30 December; `AI_INTERVIEWER_VERSION2_2026-12-28.md`, `AI_INTERVIEWER_VERSION21_2026-12-29.md`)
+### C8. Versions 2, 2.1 and 2.2 (28 to 30 December; `AI_INTERVIEWER_VERSION2_2026-12-28.md`, `AI_INTERVIEWER_VERSION21_2026-12-29.md`)
 Every rule was written before the result it judges. "Confirmed" is the share of answers that earn credit.
 
 | Question | Data | Result | Decision |
@@ -209,10 +209,14 @@ Every rule was written before the result it judges. "Confirmed" is the share of 
 | Is a commit graded better with another need? | 21 questions | 86% against 76%, but 7% of vague and wrong ones (limit 5%) | taken out |
 | A lower mark for proposals (0.40 instead of 0.68) | 80 new questions, 400 answers | right and short 67.5% against 55%; vague, wrong, descriptions 0% | kept |
 | When is an answer called a conflict? | tuning 688, deciding 406 answers | wrong answers found 49 of 58 against 0; 1 of 290 others | kept |
-| Requirements from real job adverts | 100 stored adverts | 98 give requirements (0 before); lines marked "not asked" 6.0% and 8.6% | kept |
+| Requirements from real job adverts | 100 stored adverts | 99 give requirements (0 before version 2.1); lines marked "not asked" 6.0% and 7.4% | kept |
 | What does a session without the project's history find? | the problem statement and all files | 12 problems; eight repaired, the others are in the requirement check | `AI_INTERVIEWER_REQUIREMENT_CHECK.md` |
+| What does a second such session find in version 2.1? | the same | 16 problems, the worst: an author who names the skeleton they started from was called "Not Author" | repaired in version 2.2, or kept for a reason that is written down |
+| Own "why" and "how would you change it" questions, judged as what they ask | 76 new questions, 304 answers | right 89.5% against 73.7%, short 75% against 50%; vague 3.9%, wrong 2.6%; but 3 of 16 off-topic questions were compared with code (limit 1 of 10) | failed as it was |
+| The same, only for questions that point at the work | 97 published interview questions, asked twice | 192 of 194 left alone, as before; right answers on the 76 at least 85% | kept |
+| Which notes help to grade a proposal? | tuning 128, deciding 24 questions | no notes: right and short 70% and 92%; notes of the model: 64% and 85%; facts only: 65% and 85%; vague and wrong at most 2.1% | no notes |
 
-Not solved: whole-project answers about programs with many options; right but short proposals (57.5%); a cheater who admits nothing is never named.
+Not solved: whole-project answers about programs with many options; right but short proposals (58% on the older questions); a cheater who admits nothing is never named.
 
 ## D. Software tests
 

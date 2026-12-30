@@ -44,7 +44,7 @@ Environment check from the audit: `python3`, `git`, `unzip` and `pdftotext` ran 
 
 ## 3. Skills to use and capabilities to learn
 
-**ChatGPT/Codex skills.** Existing workspace execution and file handling cover package study, Markdown, tests and profiling. PDF reading is available whenever a paper or the statement needs closer examination. No custom skill installation is necessary at this phase. The [companion benchmark checklist](./AI_INTERVIEWER_BENCHMARK_CHECKLIST.md) is the working reference. Once a repository exists, its project instructions can point to the checklist and the eventual repeatable test command.
+**ChatGPT/Codex skills.** Existing workspace execution and file handling cover package study, Markdown, tests and profiling. PDF reading is available whenever a paper or the statement needs closer examination. No custom skill installation is necessary at this phase. The [companion benchmark checklist](../AI_INTERVIEWER_BENCHMARK_CHECKLIST.md) is the working reference. Once a repository exists, its project instructions can point to the checklist and the eventual repeatable test command.
 
 | Priority | Engineering skill | First practical exercise |
 | --- | --- | --- |

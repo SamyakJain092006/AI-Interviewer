@@ -4,8 +4,8 @@ I’m Samyak Jain. Continue my AI Interviewer project on my CachyOS machine. I w
 
 ## Inputs on my machine
 
-- The interviewer lives in [`ai_interviewer/`](../ai_interviewer/). The integration runner and independent oracle live in [`tests/`](../tests/). The original [Campus Eats implementation archive](https://chatgpt.com/library?file_id=libfile_4147704aa12881918d5e7bf7428c1c9f&account_id=personal) is also available.
-- The [official track package](https://chatgpt.com/library?file_id=libfile_a0a3d106e57c8191bd220eb1df934306&account_id=personal) is unpacked under [`vendor/`](../vendor/). Read the challenge statement and the kit’s `docs/PROTOCOL.md`, `docs/REPORT_FORMAT.md`, `docs/REFERENCE.md`, and `schemas/` under `vendor/starter-kit/`.
+- The interviewer lives in [`ai_interviewer/`](../ai_interviewer). The integration runner and independent oracle live in [`tests/`](../tests). The original [Campus Eats implementation archive](https://chatgpt.com/library?file_id=libfile_4147704aa12881918d5e7bf7428c1c9f&account_id=personal) is also available.
+- The [official track package](https://chatgpt.com/library?file_id=libfile_a0a3d106e57c8191bd220eb1df934306&account_id=personal) is unpacked under [`vendor/`](../vendor). Read the challenge statement and the kit’s `docs/PROTOCOL.md`, `docs/REPORT_FORMAT.md`, `docs/REFERENCE.md`, and `schemas/` under `vendor/starter-kit/`.
 - Design references are the [execution workflow](https://chatgpt.com/library?file_id=libfile_0e1dba55ebec819189e02ce759e8425a&account_id=personal), [architecture and verification](https://chatgpt.com/library?file_id=libfile_718d1ba96944819189727e33fc2117c4&account_id=personal), [grader and verifier](https://chatgpt.com/library?file_id=libfile_0891a1bf7f688191880b128252295571&account_id=personal), and [report and live coverage design](https://chatgpt.com/library?file_id=libfile_9c46a094ea94819189ff3d44f752c314&account_id=personal). The planned [manipulation policy](https://chatgpt.com/library?file_id=libfile_a6019060071c8191a83c506faa0e1c3a&account_id=personal) and [red-team plan](https://chatgpt.com/library?file_id=libfile_512acc5b643c8191a185098bb71d0597&account_id=personal) apply to later grading work.
 
 ## Establish the baseline before editing
@@ -24,7 +24,7 @@ Capture the results. If a file is missing, look for it locally and continue inde
 
 ## Next milestone: repository preparation and retrieval evaluation
 
-Use the [preparation design](AI_INTERVIEWER_PREPARATION_DESIGN.md) for the current build order. Run a short CPU interview outside Campus Eats with the simplest retrieval methods before widening the parser and language comparison.
+Use the [preparation design](archive/AI_INTERVIEWER_PREPARATION_DESIGN.md) for the current build order. Run a short CPU interview outside Campus Eats with the simplest retrieval methods before widening the parser and language comparison.
 
 1. **Prepare candidate materials.** Read the supplied résumé text, JD, repository metadata and build/run results. Map résumé projects to locally supplied repositories. Compare exact-link and normalized-link matching. A name-only match is a lead. Preserve unmatched and ambiguous projects as such. Keep build and run status distinct. Read committed Git content, retain repository identity, commit, path and original line ranges.
 2. **Label a development benchmark before tuning.** Include Campus Eats plus at least two additional repository fixtures, including a cross-file case. Cover exact symbol, paraphrased question, relevant code in multiple files, and an unrelated same-name symbol. For each query, record the actual question, intended criterion and independently reviewed required evidence groups, with alternative valid spans where applicable. Hold back whole repository families for evaluation. Keep labels out of the runtime and model inputs.

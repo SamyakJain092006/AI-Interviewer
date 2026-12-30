@@ -31,7 +31,7 @@ for name, row in interviews.items():
     lines.append(f"| {name} | {seconds(row.get('load_seconds'))} | {seconds(row['latency']['start_seconds'])} | {' | '.join(pairs)} | {row.get('rss_gb', '–')} | {row.get('vram_gb', '–')} |")
 slowest = max(entry["max_seconds"] for row in runs.values() for name, entry in row["latency"]["methods"].items() if name not in {"start", "rank"})
 starts = [row["latency"]["start_seconds"] for row in interviews.values()]
-lines += ["", f"- Limits: preparation 600 s, every other call 20 s. Longest preparation here: {max(starts):.1f} s. Slowest other call: {slowest:.2f} s.",
+lines += ["", f"- Limits: preparation 600 s, every other call 20 s. Longest preparation here: {max(starts):.1f} s. Slowest other call in these interviews, which use short scripted answers: {slowest:.2f} s.",
           "- The model writes its first notes about the code in the `asked` call. With the kit's harness the answer box appears after "
           "that call, so a person waits for both columns: once before typing and once after the answer.",
           "- `candidate_0N` are the kit's samples. `unseen_0N` are our own test candidates, including Flask and Gson.",

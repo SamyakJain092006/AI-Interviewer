@@ -8,6 +8,7 @@ constraint. A second, shorter call sees only the question and the answer and say
 what was asked: a true remark that leaves the question open earns nothing.
 """
 
+from dataclasses import replace
 import json
 from math import isfinite
 from threading import Event, Thread
@@ -231,6 +232,10 @@ def check_claim(backend, renderer, claim, code, deadline_s=LIMITS["call_seconds"
 from . import gist, plans, statements  # noqa: E402
 
 
+# What someone would change is in no file. The model's notes about it were often wrong, so these answers are graded with the code alone.
+PROPOSALS = ("adapt", "next")
+
+
 class NotesJudge:
     """Propose supported, incomplete, contradicted or unresolved for one answer."""
 
@@ -289,6 +294,8 @@ class NotesJudge:
             self._ahead = None
 
     def _notes(self, *key, deadline_s=LIMITS["call_seconds"]) -> str:
+        if self.gist_input and key[0] in PROPOSALS:
+            return ""
         if key[2] and key not in self.notes:
             result = ask_for_notes(self.backend, self.renderer, *key, deadline_s)
             if result.error in PASSING_ERRORS:   # the model restarts by itself, so a later call may work
@@ -329,7 +336,7 @@ class NotesJudge:
         return sure >= mark
 
     def _mark(self, purpose):
-        return self.proposal_mark if purpose in ("adapt", "next") else self.gist_mark
+        return self.proposal_mark if purpose in PROPOSALS else self.gist_mark
 
     def _conflict_marks(self, purpose):
         return self.conflict or (self.thresholds[purpose][1], CONFIRM_THRESHOLD)
@@ -339,8 +346,8 @@ class NotesJudge:
         _, question, code = seen = view(self.views[0], request.purpose, request.question, request.source)
         notes = self._notes(*seen, deadline_s=left())
         given, _, first = self.gist_input.partition("+")
-        if not notes and given != "code":
-            return "unresolved"
+        if not notes and given != "code" and request.purpose not in PROPOSALS:
+            raise RuntimeError("the model wrote no notes")
         found = gist.grades(self.backend, self.renderer, question, "(not shown)" if given == "blind" else code,
                             "" if given == "code" else notes, answer, left())
         scores["correct"] = gist.score(found)
@@ -351,7 +358,7 @@ class NotesJudge:
         if scores["correct"] >= self._mark(request.purpose):
             return "supported" if scores["complete"] >= COVERS_THRESHOLD else "incomplete"
         # What someone would change is not in the code, so the code cannot speak against it.
-        if request.purpose not in ("adapt", "next") and found["D"] >= self._conflict_marks(request.purpose)[0]:
+        if request.purpose not in PROPOSALS and found["D"] >= self._conflict_marks(request.purpose)[0]:
             if self._surely_wrong(request, question, code, answer, left):
                 return "contradicted"
         return "unresolved"
@@ -410,7 +417,7 @@ class NotesJudge:
         if not shown_code(request.source) or not answer:
             return proposal("unresolved")
         self._settle(left())
-        if request.purpose not in ("adapt", "next"):   # those ask for a change
+        if request.purpose not in PROPOSALS:   # those ask for a change
             try:
                 answer, later = plans.separate(self.backend, self.renderer, request.question, answer, left)
             except Exception:   # the answer is then judged as a whole
@@ -446,4 +453,4 @@ class NotesJudge:
                     return proposal("contradicted")
             return proposal("unresolved")
         except Exception:   # a failed model call must never stop an interview or count against a candidate
-            return proposal("unresolved")
+            return replace(proposal("unresolved"), judgement=None, failed=True)

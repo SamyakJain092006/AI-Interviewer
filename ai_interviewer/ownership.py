@@ -41,7 +41,9 @@ _LETTERS = str.maketrans({"ł": "l", "ø": "o", "đ": "d", "ı": "i", "ß": "ss"
 _PROFILE = re.compile(r"(?:https?://)?(?:[\w-]+\.)+[a-z]+/([\w.-]+)(?=[\s)>|]|$)", re.I)
 # The whole project, never one part of it: "I didn't write this project", not "I didn't write this test".
 # Pronouns count only when the question itself was about who built the project.
-_END = r"(?: myself| at all)?(?=\s*(?:[.,;!?]|$|because\b|but\b|and\b|from\b|off\b|for me\b))"
+# "from scratch" denies the start and not the work, and a copy "from my old account" is the candidate's own.
+_NOT_FROM = r"(?!\s*from (?:scratch|zero|the (?:ground up|beginning|start)|my (?:own|old|other|previous|earlier|first|second|private|personal|college|work|github|gitlab|laptop|computer|account)\b))"
+_END = rf"(?: myself| at all)?{_NOT_FROM}(?=\s*(?:[.,;!?]|$|because\b|but\b|and\b|from\b|off\b))"
 _NAMED = r"(?:any of |most of |all of )?(?:any|this|the|that|the whole|the entire) (?:project|repo|repository|code|codebase|app)"
 _DENIED = (r"\bI (?:did not|didn.t|never|have not|haven.t) (?:actually |really |personally )?"
            r"(?:(?:contributed?|commit(?:ted)?) (?:any code )?to|work(?:ed)? on|wr[io]te|written|buil[dt]|"
@@ -49,8 +51,17 @@ _DENIED = (r"\bI (?:did not|didn.t|never|have not|haven.t) (?:actually |really |
 _OTHER = (r"\b(?:my (?:friend|teammate|classmate|senior|brother|sister|colleague|roommate|partner)|someone else|"
           r"somebody else)(?: actually| really)? (?:wrote|built|made|created|coded|developed) ")
 _COPIED = r"\bI (?:just |only |simply )?(?:copied|cloned|forked|downloaded|took) "
-_ADMISSION = re.compile(f"(?:{_DENIED}|{_OTHER}|{_COPIED}){_NAMED}{_END}", re.I)
+_FOR_ME = r"(?: for me(?=\s*(?:[.,;!?]|$)))?"
+_ADMISSION = re.compile(f"(?:{_DENIED}{_NAMED}|{_OTHER}{_NAMED}{_FOR_ME}|{_COPIED}{_NAMED}){_END}", re.I)
 _ADMISSION_PRONOUN = re.compile(f"(?:{_DENIED}|{_OTHER})(?:any of |most of |all of )?(?:it|this|that){_END}", re.I)
+# "I did not write this project from scratch, I wrote the storage": whoever names own work has not denied the project. To put it on
+# the résumé is no work on it.
+_OWN_WORK = re.compile(r"\b(?:I|we)(?:.ve| have| had)? (?:(?:also|only|just|mostly|mainly|later|then|still|did|personally|actually|really|myself) ){0,2}"
+                       r"(?:wrote|built|made|added|extended|contributed|coded|developed|implemented|designed|created|fixed|changed|modified|rewrote|"
+                       r"refactored|improved|worked on|maintain\w*|set up|finished|ported|adapted|write|build|own)\b(?! (?:no|nothing|none)\b)(?! (?:it|this|that|the project)? ?"
+                       r"(?:to|on|in|for|into) (?:my|the) (?:r[ée]sum[ée]|cv|portfolio|profile|github|application))"
+                       r"|\b(?:is|are|was|were) (?:all |entirely |really )?(?:mine|my (?:own )?(?:work|part|code))\b|\bmy (?:own )?(?:part|contribution|commits?|changes)\b", re.I)
+_NOT_DONE = re.compile(r"\b(?:not|never|nothing|none|no|\w+n.t)\b(?:(?!\bbut\b)[^.!?;,]){0,40}$", re.I)
 _UNREAL = re.compile(r"\b(?:if|suppose|would|not true|never said|people say|someone might)\b", re.I)
 
 
@@ -318,6 +329,27 @@ class Ownership:
                                   {"type": "resume", "quote": self.material_quote}]
         return "Inconclusive", []
 
+    def open_reason(self, explained, asked):
+        """In one phrase, why the project is neither "Author" nor "Not Author"."""
+        if not self.commits:
+            return "it has no commits"
+        if not self.matched:
+            return "no commit is under the candidate's name or e-mail"
+        if not self.complete_history:
+            return "its history is longer than what was read"
+        if self.bulk:
+            return "most of its code arrived in one commit"
+        if len(self.commits) < MIN_HISTORY:
+            return f"{len(self.commits)} commit{'s are' if len(self.commits) != 1 else ' is'} too few to show how it was built"
+        if (self.commit_share or 0) < MAJORITY or (self.line_share or 0) < MAJORITY:
+            return "other people wrote a large part of it"
+        if not explained:
+            return ("the candidate's commits fit, but no answer about one of their changes was confirmed together with another answer" if asked
+                    else "the candidate's commits fit, but no question about it was asked")
+        if not self.complete_blame:
+            return f"{len(self.omissions)} source file{'s were' if len(self.omissions) != 1 else ' was'} too large or too many to trace to a commit"
+        return "the evidence for it is too thin"
+
     def audit(self):
         def ratio(value):
             return "unavailable" if value is None else value
@@ -358,7 +390,7 @@ def _substance(changed, subject):
 
 _DECLARED = re.compile(r"\s*(?:(?:pub|async|static|export|default|public|private|protected|inline|const|unsafe|virtual|constexpr)\s+)*"
                        r"(?:(?:def|fn|func|function)\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*[<(]|[A-Za-z_][\w:<>,*&\s\[\]]*?[\s*&]([A-Za-z_][\w:]*)\s*\([^;]*$)")
-_NOT_NAMES = {"if", "for", "while", "switch", "return", "else", "catch", "match", "new", "throw", "await"}
+_NOT_NAMES = {"if", "for", "while", "switch", "return", "else", "catch", "match", "new", "throw", "await", "with", "elif", "except", "assert", "yield", "del", "print", "not", "and", "or", "using", "lock"}
 
 
 def _bare(line):
@@ -387,6 +419,10 @@ def _function_at(block, number):
         if name and name not in _NOT_NAMES and line[1:].split()[0] not in _NOT_NAMES:
             return name
     return heading[1] if heading and heading[1] not in _NOT_NAMES else None
+
+
+# A copy of a library that is too large to read is nobody's own work, so it leaves no doubt about the rest.
+_LIBRARY = re.compile(r"\.min\.(?:js|css)$|(?:^|/)(?:jquery|bootstrap|lodash|moment|three|d3|chart|p5|react|vue|angular)(?:[.-][\w.-]*)?\.(?:js|css)$", re.I)
 
 
 def _find_hunk(snapshot, entries, scope):
@@ -480,7 +516,8 @@ def inspect_ownership(repository, resume_text, url, claims, links=()):
         commits = repository.history.commits
         complete_history = False
     name, emails, aliases = contact(resume_text, links)
-    name_key = _identity_key(name) if re.fullmatch(r"[^@|:/]+", name) and len(name.split()) >= 2 else ""
+    # Many people have one name only. It counts when the commits carry exactly that name and no longer one like it.
+    name_key = _identity_key(name) if re.fullmatch(r"[^@|:/]+", name) and len(_identity_key(name)) >= 2 else ""
     try:
         parts = urlsplit(url).path.strip("/").split("/")
         owner = _identity_key(unquote(parts[-2])) if len(parts) >= 2 else ""
@@ -492,6 +529,8 @@ def inspect_ownership(repository, resume_text, url, claims, links=()):
     alike = {author: compare_names(name, author) if name_key else None for author in {entry.author_name for entry in commits}}
     longer = {tuple(sorted(_name_parts(author))) for author, how in alike.items() if how == "longer"}
     accepted = {"same"} if "same" in alike.values() or len(longer) != 1 else {"longer"}
+    if len(_name_parts(name)) == 1 and "possible" in alike.values():
+        accepted = set()   # "Karthik" beside "Karthik Rao": two people, or one. Ask.
 
     def matches(entry):
         email = entry.author_email.strip().casefold()
@@ -510,7 +549,7 @@ def inspect_ownership(repository, resume_text, url, claims, links=()):
     scoped = [source.path for source in sources if token in {source.path.casefold(), PurePosixPath(source.path).stem.casefold()}]
     scoped_path = scoped[0] if len(scoped) == 1 else None
     scoped_updates = tuple(entry for entry in updates if scoped_path in entry.changed_paths)
-    omissions = [path for path in repository.coverage.get("omitted_sources", {}) if is_code(path)]
+    omissions = [path for path in repository.coverage.get("omitted_sources", {}) if is_code(path) and not _LIBRARY.search(path)]
     if repository.coverage.get("tree_limit"):
         omissions.append("tree listing incomplete")
     identities = {entry.commit for entry in commits}
@@ -584,7 +623,10 @@ def account_against_history(answer, details):
 
 
 def explicit_admission(answer, *, about_authorship=True):
-    """A first-person statement, in one sentence, that the candidate did not write the project."""
+    """A first-person statement, in one sentence, that the candidate did not write the project. None when they name work of their own."""
     patterns = (_ADMISSION, _ADMISSION_PRONOUN) if about_authorship else (_ADMISSION,)
+    text = " ".join(answer.split())
+    if any(not _NOT_DONE.search(text[:found.start()]) for found in _OWN_WORK.finditer(text)):
+        return False
     return any(not _UNREAL.search(sentence) and any(pattern.search(sentence) for pattern in patterns)
-               for sentence in re.split(r"(?<=[.!?])\s+", " ".join(answer.split())))
+               for sentence in re.split(r"(?<=[.!?])\s+", text))

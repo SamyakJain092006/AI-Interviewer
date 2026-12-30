@@ -19,7 +19,7 @@ The model is Qwen 3.5 9B (4-bit, llama.cpp) on one T4 GPU. If it cannot load, th
 | `submission/` | Builds the Kaggle notebook, the hands-on notebook and the verification notebook |
 | `tests/` | Unit tests, and the unseen-repository, hostile-input, realistic-answer and fairness tests |
 | `vendor/` | The official starter kit and problem statement |
-| `doc/` | Plans, measurements and decision records. Start with [the research inventory](doc/AI_INTERVIEWER_RESEARCH_INVENTORY.md) (every benchmark and its result) and [the latency report](doc/LATENCY_REPORT.md) |
+| `doc/` | Measurements and decision records, listed in [its index](doc/README.md). Start with [the research inventory](doc/AI_INTERVIEWER_RESEARCH_INVENTORY.md) (every benchmark and its result) and [the latency report](doc/LATENCY_REPORT.md) |
 
 ## Run
 

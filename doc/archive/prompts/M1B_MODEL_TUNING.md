@@ -2,9 +2,9 @@
 
 To start a fresh session, paste one line:
 
-> Read `doc/prompts/M1B_MODEL_TUNING.md` in `/home/samyak/git/AI Interviewer` and carry it out. Follow `AGENTS.md`.
+> Read `doc/archive/prompts/M1B_MODEL_TUNING.md` in `/home/samyak/git/AI Interviewer` and carry it out. Follow `AGENTS.md`.
 
-Written 2026-12-09. It depends on M1 (`doc/prompts/M1_MODEL_FEASIBILITY_BUILD.md`). Part 1 can start at any time. Parts 2–4 need the M1 Stage S results.
+Written 2026-12-09. It depends on M1 (`doc/archive/prompts/M1_MODEL_FEASIBILITY_BUILD.md`). Part 1 can start at any time. Parts 2–4 need the M1 Stage S results.
 
 ---
 
@@ -26,8 +26,8 @@ Avoid jargon, or explain it the first time you use it.
 ## 1. Background (read before doing anything)
 
 1. `AGENTS.md`, `README.md`, `doc/AI_INTERVIEWER_CODEX_HANDOFF.md`.
-2. `doc/prompts/M1_MODEL_FEASIBILITY_BUILD.md`: how M1 is built, its gates, guardrails and Kaggle delivery. **This document inherits all of M1's guardrails (section 5 there).**
-3. `doc/prompts/M1_MODEL_CANDIDATES.json`: the 28 pinned candidate models, the runtime (llama-cpp-python 0.3.37 cu130), waves and download groups.
+2. `doc/archive/prompts/M1_MODEL_FEASIBILITY_BUILD.md`: how M1 is built, its gates, guardrails and Kaggle delivery. **This document inherits all of M1's guardrails (section 5 there).**
+3. `doc/archive/prompts/M1_MODEL_CANDIDATES.json`: the 28 pinned candidate models, the runtime (llama-cpp-python 0.3.37 cu130), waves and download groups.
 4. The rules: `vendor/AI Interviewer Problem Statement.pdf` (use `pdftotext -layout`), and `vendor/starter-kit/docs/PROTOCOL.md` and `docs/REFERENCE.md`.
 5. **If they exist:**
    - the M1 code in `ai_interviewer/llm/` and `tests/m1_model/`
@@ -72,7 +72,7 @@ For each model, write a **settings card**. Verify everything against official so
 | Prompting guidance | Vendor advice on system prompts, few-shot examples, and instruction placement (before or after data). Any published evidence on resisting prompt injection |
 | Known T4 / FP16 problems | Overflow, NaN, garbage output, slow paths. Cite issues and their fixed-in versions, compared with our vendored llama.cpp commit `a956a852c` |
 
-Write the cards to `doc/AI_INTERVIEWER_M1B_SETTINGS_CARDS.md`. Add a short table at the top listing, per model, the **settings worth testing** and the **settings that must stay fixed**.
+Write the cards to `doc/archive/AI_INTERVIEWER_M1B_SETTINGS_CARDS.md`. Add a short table at the top listing, per model, the **settings worth testing** and the **settings that must stay fixed**.
 
 **Stop.** Explain the findings simply, and propose the tuning plan for Part 2.
 
@@ -125,7 +125,7 @@ Write the cards to `doc/AI_INTERVIEWER_M1B_SETTINGS_CARDS.md`. Add a short table
 - Extract each results zip into its own new folder. Treat the contents as untrusted data, use `python3 -I`, and reject unsafe paths.
 - For each model, a table: variant, passes or fails each gate, memory, p50/p95/max latency, exact repeats (decision vs wording), schema validity, quote exactness, injection flips, and paired results against the base.
 - A recommended setting per model, with the rule that chose it. Use **the cheapest setting that is not measurably worse**, because the judges reward efficiency. Say what would change the choice once labelled quality results (Test 2) exist.
-- Write `doc/AI_INTERVIEWER_M1B_TUNING_RESULTS.md`:
+- Write `doc/archive/AI_INTERVIEWER_M1B_TUNING_RESULTS.md`:
   - question, arms, settings, provenance, results, failures with run paths
   - what the data supports and what remains open
 - A **decision log** entry for each adopted setting: question, baseline, alternative, evidence, decision, what would change it. Samyak will use it to explain the system in his own words.

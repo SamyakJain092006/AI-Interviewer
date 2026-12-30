@@ -2,7 +2,7 @@
 
 To start a fresh session, paste one line:
 
-> Read `doc/prompts/M1_MODEL_FEASIBILITY_BUILD.md` in `/home/samyak/git/AI Interviewer` and carry it out. Follow `AGENTS.md`.
+> Read `doc/archive/prompts/M1_MODEL_FEASIBILITY_BUILD.md` in `/home/samyak/git/AI Interviewer` and carry it out. Follow `AGENTS.md`.
 
 Written 2026-12-09. The facts below were measured or verified on that date. Recheck anything marked *verify*.
 
@@ -20,7 +20,7 @@ Work one stage at a time (section 7). At each stop point, report what you did, w
 
 ## 1. What M1 must answer
 
-> Which of the 28 candidate local models in `doc/prompts/M1_MODEL_CANDIDATES.json`, each pinned and running next to the retrieval models on **one** Kaggle T4, meet our hard limits: install, memory, per-call latency, **byte-exact reproducibility**, and valid structured output? How do they and the two output styles compare on those limits?
+> Which of the 28 candidate local models in `doc/archive/prompts/M1_MODEL_CANDIDATES.json`, each pinned and running next to the retrieval models on **one** Kaggle T4, meet our hard limits: install, memory, per-call latency, **byte-exact reproducibility**, and valid structured output? How do they and the two output styles compare on those limits?
 
 Every candidate gets screened (Stage S), and the finalists get the full run (Stage F); see 4b.
 
@@ -30,7 +30,7 @@ M1 is about **whether a model is workable**. It does not judge quality. Judgment
 
 ## 2. Read before you write code
 
-1. `AGENTS.md`, `README.md`, `doc/AI_INTERVIEWER_CODEX_HANDOFF.md`, `doc/AI_INTERVIEWER_BENCHMARK_CHECKLIST.md`, `doc/AI_INTERVIEWER_TOOLS_AND_SKILLS.md`, `doc/AI_INTERVIEWER_ARCHITECTURE_AND_VERIFICATION.md`.
+1. `AGENTS.md`, `README.md`, `doc/AI_INTERVIEWER_CODEX_HANDOFF.md`, `doc/AI_INTERVIEWER_BENCHMARK_CHECKLIST.md`, `doc/archive/AI_INTERVIEWER_TOOLS_AND_SKILLS.md`, `doc/archive/AI_INTERVIEWER_ARCHITECTURE_AND_VERIFICATION.md`.
 2. The rules: `vendor/AI Interviewer Problem Statement.pdf` (use `pdftotext -layout`), and `vendor/starter-kit/README.md`, `docs/PROTOCOL.md`, `docs/REFERENCE.md`, `docs/REPORT_FORMAT.md`, `docs/SAMPLES.md`.
 3. The code: `ai_interviewer/interviewer.py`, especially:
    - `Request`, `Proposal` and `RuleWorker.propose()`, the worker interface a model worker must fit
@@ -68,7 +68,7 @@ Kaggle prints a harmless `sitecustomize … No module named 'wrapt'` error in fr
 - The most retrieval ever packed was 1,490 bytes, so `record` prompts will be about 1–2.5k tokens, not 6k.
 
 ### Model and runtime candidates
-**`doc/prompts/M1_MODEL_CANDIDATES.json` is the single source of truth.** It lists 28 models: 22 eligible, 2 usable only in the 40-token categories-only mode, and 4 controls. Each entry has its official repo and revision, licence, GGUF repo and revision, file name, size, sha256, llama.cpp architecture, thinking-off method, notes, **wave** (A first, then B) and **download group** (at most 14 GB each).
+**`doc/archive/prompts/M1_MODEL_CANDIDATES.json` is the single source of truth.** It lists 28 models: 22 eligible, 2 usable only in the 40-token categories-only mode, and 4 controls. Each entry has its official repo and revision, licence, GGUF repo and revision, file name, size, sha256, llama.cpp architecture, thinking-off method, notes, **wave** (A first, then B) and **download group** (at most 14 GB each).
 - Spot-checked by the main session on 2026-12-09: the cu130 wheel, six licences and revisions, and one GGUF checksum. The rest came from a research agent through the HF API.
 - **Re-verify every entry** at fetch time through the HF tree API: exact file name, size, sha256. Any mismatch is a hard stop for that model, reported rather than substituted. Some file names are marked "verify exact file name".
 - Roles:

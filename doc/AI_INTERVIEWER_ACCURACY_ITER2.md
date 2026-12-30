@@ -4,7 +4,7 @@ Samyak approved this iteration on 2026-12-26. Claude Code owns the Kaggle runs a
 
 ## Evidence from iteration 1
 
-On SWE-QA practice, the original metric counted every answer marked correct by the dataset as a positive. Under the 20% wrong-credit cap, GLM 4 9B led with a 29.3 percentage-point gap. Granite 4.2 3B followed at 28.6 points. Their per-call p95 times were 1.46 s and 0.81 s, with peaks of 6,070 and 4,182 MiB of VRAM respectively. Both used 2,636 probability calls. The GLM gain was small relative to the added inference time. The measurements motivated the two-model round-2 comparison. [Round-1 setup](AI_INTERVIEWER_ACCURACY_ITER1.md) · [Saved probes](../runs/acc1/kaggle/)
+On SWE-QA practice, the original metric counted every answer marked correct by the dataset as a positive. Under the 20% wrong-credit cap, GLM 4 9B led with a 29.3 percentage-point gap. Granite 4.2 3B followed at 28.6 points. Their per-call p95 times were 1.46 s and 0.81 s, with peaks of 6,070 and 4,182 MiB of VRAM respectively. Both used 2,636 probability calls. The GLM gain was small relative to the added inference time. The measurements motivated the two-model round-2 comparison. [Round-1 setup](archive/AI_INTERVIEWER_ACCURACY_ITER1.md) · [Saved probes](../runs/acc1/kaggle)
 
 The provability review found that two blinded labellers agreed that the shown code established 38 of 150 practice right answers, with kappa 0.88. Two of the 38 came from worked-example question families. After omitting all three example families, the new SWE-QA objective uses 36 provable right answers and 294 wrong answers. Both prompt arms use the same exclusions. On CoSQA practice, the 300 true and 300 false labels come from human annotations of query–code pairs. The claim converter turns those queries into candidate answers. With the existing code-term overlap rule, 60 true and 69 false claims have no eligible sentence and therefore receive no credit. The resulting ceiling on true-claim acceptance for this practice set is 240/300.
 
@@ -40,7 +40,7 @@ Both probe notebooks load one model, then produce separate CoSQA practice, CoSQA
 
 ## Claude Code handoff
 
-1. Run the two private, Internet Off notebook folders in [runs/acc2/kaggle](../runs/acc2/kaggle/) with `--accelerator NvidiaTeslaT4`. Both are pinned to code-10 v1, runtime-fixed v1 and their own fetch-group v1. Estimated GPU minutes are 75–135 for WB-3 and 90–180 for WB-2. Verify `phase-exit.json`, the per-split probe summary and the zero-network-attempt audit before scoring.
+1. Run the two private, Internet Off notebook folders in [runs/acc2/kaggle](../runs/acc2/kaggle) with `--accelerator NvidiaTeslaT4`. Both are pinned to code-10 v1, runtime-fixed v1 and their own fetch-group v1. Estimated GPU minutes are 75–135 for WB-3 and 90–180 for WB-2. Verify `phase-exit.json`, the per-split probe summary and the zero-network-attempt audit before scoring.
 2. Run the joint tuner with the WB-2 and WB-3 round-1 SWE-QA practice probes and their round-2 CoSQA practice probes. The four arguments must correspond to the same two models.
 
    ```bash

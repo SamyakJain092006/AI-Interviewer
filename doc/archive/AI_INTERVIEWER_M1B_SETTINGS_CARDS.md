@@ -1,6 +1,6 @@
 # M1b settings cards: Mellum2.1-12B-A2.5B and Granite4.2-3B
 
-Written 2026-12-24 by Claude Code for M1b Part 1 (`doc/prompts/M1B_MODEL_TUNING.md`). Factual notes only; Samyak writes RESEARCH.md and SOLUTION.md himself.
+Written 2026-12-24 by Claude Code for M1b Part 1 (`doc/archive/prompts/M1B_MODEL_TUNING.md`). Factual notes only; Samyak writes RESEARCH.md and SOLUTION.md himself.
 
 Scope: the two models Samyak approved for tuning on 2026-12-24 after Stage F. Mellum passes every gate in both styles. Granite passes in style C only (style F p95 10.4 s). Kanana1.5-2.1B failed Stage F; OLMo3-7B passes in style C but flipped 71/80 injection pairs, so it is not carried.
 

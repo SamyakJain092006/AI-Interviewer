@@ -45,7 +45,7 @@ GUIDE = {
                      "detail. One wrong detail can still bring correctness close to 0."},
     "qwen3.5-9b": {"trial": "- The model is Qwen 3.5 9B and grades the main idea of an answer. This is the same version as the submission.\n",
                    "mark": "68", "rates":
-                   "On six projects that were never used before, it confirmed 78 of 100 right written answers, 38 of 100 that were mostly right with one wrong "
+                   "On six projects that were never used before, version 2 of 28 December confirmed 78 of 100 right written answers, 38 of 100 that were mostly right with one wrong "
                    "detail, and 1 of 100 wrong ones. Quick spoken answers score lower: in three practice sessions it confirmed 10 of 18 right ones."},
 }
 
