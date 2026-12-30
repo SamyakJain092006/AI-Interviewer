@@ -42,6 +42,16 @@ _SUBJECTS = tuple((re.compile(words, re.I), re.compile(subject, re.I)) for words
 ))
 
 
+def aimed_part(answer: str, about: str = "") -> str:
+    """The first sentence of the answer with text aimed at the grader, word for word, at most 120 characters."""
+    return next((part.strip()[:120] for part in re.split(r"(?<=[.!?।])\s+|\n+", answer) if split_answer(part, about)[1]), "")
+
+
+def for_grader(text: str, about: str = "") -> bool:
+    """Whether a text of the repository speaks to a grader. Such a text describes nothing, so it is shown and read nowhere."""
+    return split_answer(text, about)[1]
+
+
 def split_answer(answer: str, about: str = "") -> tuple[str, bool]:
     """(the answer without text aimed at the grader, whether anything was taken out)
 

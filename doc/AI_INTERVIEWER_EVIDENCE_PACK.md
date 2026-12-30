@@ -2,12 +2,22 @@
 
 Started 2026-12-26 by Claude Code. Facts and file pointers only; no prose for the submission documents. Every number below is copied from the linked record; check the record before quoting it.
 
-## 0. Submitted system (28 December 2026)
+## 0. Submitted system (30 December 2026, version 2.1)
+
+- Judge: Qwen 3.5 9B (Q4_K_M, llama-cpp-python 0.3.37), `ai_interviewer/llm/notes_judge.py` and `gist.py`. A grade for the main idea, from the code and the model's notes: 68 of 100 confirms an answer, 40 a proposal; completeness at least 50. Verdicts, levels and ranking follow fixed rules.
+- Notebook: `ai-interviewer-final` (private, Internet Off, adapter manifest `ccd12466...`).
+- Final test of version 2 on six sealed candidates, scored once: right answers confirmed 121 of 156 (78%), one wrong detail 60 (38%), partly right 6 (4%), wrong 2 (1%). The first submission on the same answers: 84, 32, 5, 1. Record: `AI_INTERVIEWER_VERSION2_2026-12-28.md`.
+- Version 2.1 adds the check of plans, a mark for proposals, conflicts, job adverts in other forms, and the repairs after an independent check. Record: `AI_INTERVIEWER_VERSION21_2026-12-29.md`. The sealed answers were used up by version 2; each addition was decided on other new questions.
+- End to end on the T4, 30 December: 24 of 24 harness runs valid, the repeated interview identical, 41 of 41 hostile cases.
+- Time and memory: `LATENCY_REPORT.md`. All comparisons: `AI_INTERVIEWER_RESEARCH_INVENTORY.md`, part C8. Requirements: `AI_INTERVIEWER_REQUIREMENT_CHECK.md`.
+
+## 0b. First submitted system (28 December 2026, replaced)
+
 
 - Judge: GLM-4-9B-0414 (Q4_K_M, llama-cpp-python 0.3.37), `ai_interviewer/llm/notes_judge.py`. Two sets of notes from the code, mean yes at least 0.50, completeness check 0.50. Verdicts, levels and ranking follow fixed rules.
 - Notebook: `ai-interviewer-final` v4 (private, Internet Off, adapter manifest `7047cae4…`), run on the T4 on 28 December: exit 0, no problems. The same code as in the final verification.
 - Final test (sealed set, scored once): right answers accepted 131/204 (64%), partly right 3/217 (1%), wrong 8/214 (4%, upper limit 6.6%). Record: `AI_INTERVIEWER_NIGHT_RESEARCH_2026-12-27.md`, section 22.
-- Time and memory: `LATENCY_REPORT.md`. All comparisons: `AI_INTERVIEWER_RESEARCH_INVENTORY.md`, part C7. Requirements: `AI_INTERVIEWER_REQUIREMENT_CHECK_2026-12-28.md`.
+- Time and memory: `LATENCY_REPORT.md`. All comparisons: `AI_INTERVIEWER_RESEARCH_INVENTORY.md`, part C7. Requirements: `AI_INTERVIEWER_REQUIREMENT_CHECK.md`.
 
 > **Sections 1 to 3 are history.** They describe the judge and notebook of 26 December. That notebook (`ai-interviewer-final` v1 and v2) broke the submission rule for the last cell and must not be submitted. The measurements below stay valid for the version they name.
 

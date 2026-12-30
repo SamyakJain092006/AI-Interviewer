@@ -52,7 +52,7 @@ class GeneralQuestionTests(unittest.TestCase):
             .replace("scaled", "doubled"),
         }
         expected = [
-            ("b.py", "normalize", 9, 13), ("z.py", "normalize", 2, 6), ("b.py", "first", 2, 6),
+            ("b.py", "normalize", 9, 13), ("z.py", "normalize", 2, 6),   # the first one and one more, not every function
         ]
         for order in (files, dict(reversed(list(files.items())))):
             session = self.start(project("tool", order))
@@ -62,7 +62,7 @@ class GeneralQuestionTests(unittest.TestCase):
                 criterion = session.pending[1]
                 if criterion.startswith("code:") and not criterion.endswith(":follow"):
                     excerpt = session.sources[criterion]
-                    observed.append((excerpt.source.path, session.questions[criterion].split()[4],
+                    observed.append((excerpt.source.path, session.code_functions[criterion],
                                      excerpt.first, excerpt.last))
                     self.assertEqual(excerpt.text, "\n".join(excerpt.source.lines[excerpt.first - 1:excerpt.last]))
                 session.record("It does some work there.")
@@ -96,8 +96,9 @@ class GeneralQuestionTests(unittest.TestCase):
             seen.append(suggestion["project"])
             session.asked(suggestion["question"])
             session.record("It does some work there.")
-        self.assertEqual(seen, ["first", "first", "second", "second", "third", "third",
-                                "first", "first", "second", "second"])
+        self.assertEqual(list(dict.fromkeys(seen)), ["first", "second", "third"])
+        self.assertEqual(len(seen), 10)
+        self.assertGreaterEqual(min(seen.count(name) for name in ("first", "second", "third")), 2)
         self.assertEqual(sum(key.startswith("code:") for key in session.questions), 10)
 
     def test_a_long_function_is_asked_about_through_its_parts(self):

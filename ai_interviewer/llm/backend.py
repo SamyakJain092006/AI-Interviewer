@@ -231,6 +231,9 @@ class LlamaCppBackend:
         )
         from llama_cpp.llama_grammar import json_schema_to_gbnf
 
+        from . import greedy
+
+        greedy.install(self._llama, llama_cpp)   # the same text in less time
         self._api = llama_cpp
         self._json_schema_to_gbnf = json_schema_to_gbnf
         ended = monotonic()

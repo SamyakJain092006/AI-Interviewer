@@ -197,6 +197,23 @@ For the judge, first-function, speed and notes-length comparisons the decision r
 
 ---
 
+### C8. Versions 2 and 2.1 (28 to 30 December; `AI_INTERVIEWER_VERSION2_2026-12-28.md`, `AI_INTERVIEWER_VERSION21_2026-12-29.md`)
+Every rule was written before the result it judges. "Confirmed" is the share of answers that earn credit.
+
+| Question | Data | Result | Decision |
+|---|---|---|---|
+| Is version 2 (Qwen 3.5 9B, a grade for the main idea, new questions) better than the first submission (GLM-4-9B, yes or no)? | 624 answers, six sealed candidates, once | right 78% against 54%; one wrong detail 38% against 21%; partly right 4% against 3%; wrong 1.3% against 0.6% | version 2 |
+| Does the check of plans hurt or help? | 406 answers on six new projects, then 240 on others | plans found: 19 of 58, after a wider word list 118 of 120; right answers with a plan 55 against 51 of 60; wrong ones with a plan 0 against 2; 48 of 54 verdicts right | kept |
+| A program's start told by its calls; needs for rambling answers | the same 406 answers | right 41 against 43, rambling 46 against 47 of 58; opened partly right 1.7% against 0.6% | taken out |
+| Is a proposal graded better by a prompt of its own? | 48 questions | 48% against 44% confirmed, 10 points were asked for | taken out |
+| Is a commit graded better with another need? | 21 questions | 86% against 76%, but 7% of vague and wrong ones (limit 5%) | taken out |
+| A lower mark for proposals (0.40 instead of 0.68) | 80 new questions, 400 answers | right and short 67.5% against 55%; vague, wrong, descriptions 0% | kept |
+| When is an answer called a conflict? | tuning 688, deciding 406 answers | wrong answers found 49 of 58 against 0; 1 of 290 others | kept |
+| Requirements from real job adverts | 100 stored adverts | 98 give requirements (0 before); lines marked "not asked" 6.0% and 8.6% | kept |
+| What does a session without the project's history find? | the problem statement and all files | 12 problems; eight repaired, the others are in the requirement check | `AI_INTERVIEWER_REQUIREMENT_CHECK.md` |
+
+Not solved: whole-project answers about programs with many options; right but short proposals (57.5%); a cheater who admits nothing is never named.
+
 ## D. Software tests
 
 | Suite | Count over time | Command | Notes |

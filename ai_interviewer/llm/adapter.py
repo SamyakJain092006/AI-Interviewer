@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ..interviewer import Interviewer, RuleWorker
 from .claim import CLAIM_CONFIG, ClaimWorker
-from .notes_judge import THRESHOLDS, NotesJudge
+from .notes_judge import SCORING, THRESHOLDS, NotesJudge
 
 DEFAULT_MODEL = CLAIM_CONFIG["model"]
 
@@ -36,6 +36,11 @@ class HybridWorker:
     @property
     def choose_code(self):
         return getattr(self.claim, "choose_code", None)
+
+    @property
+    def decisions(self):
+        """What the model decided beside the scores of each turn, with raw value and mark, for the report."""
+        return getattr(self.claim, "decisions", [])
 
     def shows_claim(self, claim, code):
         check = getattr(self.claim, "shows_claim", None)
@@ -66,7 +71,7 @@ def claim_worker_from_artifacts(artifacts: Path, model_id: str = DEFAULT_MODEL, 
         process.close()
         raise RuntimeError(f"model load failed: {loaded.error}")
     if judge == "notes":
-        return NotesJudge(process, renderer, THRESHOLDS), process
+        return NotesJudge(process, renderer, THRESHOLDS, **SCORING.get(model_id, {})), process
     return ClaimWorker(process, renderer), process
 
 

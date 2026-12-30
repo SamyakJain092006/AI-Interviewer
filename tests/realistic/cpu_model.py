@@ -68,4 +68,4 @@ def model(cpu):
     if os.environ.get("AI_INTERVIEWER_NO_MODEL"):   # rehearsal: random but repeatable probabilities
         return ClaimWorker(FakeBackend(text='{"answer":"notes"}'), PromptRenderer(lambda system, user: system + user, len)), None
     from ai_interviewer.llm.adapter import claim_worker_from_artifacts
-    return claim_worker_from_artifacts(Path(os.environ["AI_INTERVIEWER_ARTIFACTS"]))
+    return claim_worker_from_artifacts(Path(os.environ["AI_INTERVIEWER_ARTIFACTS"]), os.environ.get("AI_INTERVIEWER_MODEL", MODEL))

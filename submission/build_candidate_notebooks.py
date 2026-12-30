@@ -9,6 +9,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tarfile
@@ -37,6 +38,18 @@ print("Candidate folder ready:", folder)
 '''
 
 
+# What the guide says about the scoring of the model that build_notebook.py was run with.
+GUIDE = {
+    "glm4-9b-0414": {"trial": "", "mark": "40", "rates":
+                     "In the last test the system confirmed about 85 of 100 right answers, but only about 43 of 100 that were mostly right with one wrong "
+                     "detail. One wrong detail can still bring correctness close to 0."},
+    "qwen3.5-9b": {"trial": "- The model is Qwen 3.5 9B and grades the main idea of an answer. This is the same version as the submission.\n",
+                   "mark": "68", "rates":
+                   "On six projects that were never used before, it confirmed 78 of 100 right written answers, 38 of 100 that were mostly right with one wrong "
+                   "detail, and 1 of 100 wrong ones. Quick spoken answers score lower: in three practice sessions it confirmed 10 of 18 right ones."},
+}
+
+
 def pack(folder):
     """The same folder always gives the same bytes."""
     raw = io.BytesIO()
@@ -52,6 +65,8 @@ def main(*folders):
     notebook = json.loads((OUT / "try/notebook.ipynb").read_text())
     metadata = json.loads((OUT / "try/kernel-metadata.json").read_text())
     guide = (HERE / "candidate_guide.md").read_text()
+    for name, text in GUIDE[os.environ.get("AI_INTERVIEWER_BUILD_MODEL", "qwen3.5-9b")].items():
+        guide = guide.replace("{" + name + "}", text)
     for folder in map(Path, folders):
         problems = validate_candidate_folder(str(folder))
         if problems:

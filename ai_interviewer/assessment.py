@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 import re
 
-from .general_questions import MIN_BODY_LINES, enclosing_function, function_pool, is_part, mostly_prints, peripheral, weak_name
+from .general_questions import MIN_BODY_LINES, aside, enclosing_function, function_pool, is_part, mostly_prints, peripheral, short_path, weak_name
 from .ownership import is_code
 from .retrieval import SourceExcerpt, terms
 
@@ -25,6 +25,11 @@ _REQUIREMENT_PATTERNS = (
     (r"\b(?:object-oriented)\b", r"^\s*(?:public\s+)?class\s+\w+"),
     (r"\bRedis\b", r"\b(?:import\s+redis|from\s+redis|redis\.Redis)\b"),
     (r"\b(?:HTML|CSS|responsive)\b", r"@media\b|\bdisplay:\s*(?:grid|flex)\b|\bgrid-template"),
+    (r"\bdatabases?\b", r"\b(?:INSERT\s+INTO|CREATE\s+TABLE|SELECT.+FROM|sqlite3|psycopg|MongoClient|mongoose)\b"),
+    # "Experience with storing data: files, a database, or a storage format you designed yourself"
+    (r"\b(?:stor(?:e|ing)\b.{0,20}\bdata|data storage|persist\w*)\b",
+     r"\b(?:INSERT\s+INTO|CREATE\s+TABLE|SELECT.+FROM|sqlite3|psycopg|MongoClient|mongoose|fsync|tombstones?|write_ahead|replay_wal|json\.dump|writeFile(?:Sync)?|WriteFile|ofstream"
+     r"|fwrite|FileWriter|FileOutputStream|localStorage)\b|\bopen\([^)]*[\"'][wa]b?\+?[\"']"),
 )
 _DOCKER = re.compile(r"\b(?:Docker|containers?)\b", re.I)
 # Topics that a confirmed answer about matching code also shows, whichever question it answered.
@@ -138,7 +143,7 @@ def requirement_links(priorities, sources, *, avoid=frozenset(), wrote=lambda ex
     the candidate's own code, which comes before a teammate's.
     """
     sources = [source for source in sources if not any("\r" in line for line in source.lines)]
-    sources.sort(key=lambda source: peripheral(source.path))
+    sources.sort(key=lambda source: (aside(source.path), peripheral(source.path)))
     linked = {}
     for requirement in priorities:
         heading = requirement.partition(":")[0]
@@ -167,24 +172,27 @@ def requirement_links(priorities, sources, *, avoid=frozenset(), wrote=lambda ex
                 inside = [function for number, line in enumerate(source.lines, 1) if re.search(r"\btest\w*\s*\(", line)
                           and (function := enclosing_function(source, number + 2)) and function.name.casefold().startswith("test")]
             free = [function for function in inside if (source.path, function.excerpt.first) not in avoid]
-            named += [((weak_name(function.name), is_part(function.name)), function.excerpt) for function in free]
+            # A function where the topic fills several lines has more to explain than one that touches it once.
+            depth = {function.excerpt.first: sum(function.excerpt.first <= line <= function.excerpt.last for line in marked) for function in free}
+            named += [((aside(source.path), weak_name(function.name), is_part(function.name), -min(depth[function.excerpt.first], 3)), function.excerpt) for function in free]
             if marked and requirement not in linked and not avoid:
                 line = marked[0]
                 linked[requirement] = _excerpt(source, max(1, line - 2), min(len(source.lines), line + 3))
         if named and not any(wrote(excerpt) for _, excerpt in named):
             # In a team project: any function of the candidate's own that shows the same thing.
-            named += [((weak_name(function.name), is_part(function.name)), function.excerpt) for source in ordered for function in function_pool(source, min_lines=MIN_BODY_LINES)
+            named += [((aside(source.path), weak_name(function.name), is_part(function.name), 0), function.excerpt) for source in ordered for function in function_pool(source, min_lines=MIN_BODY_LINES)
                       if wrote(function.excerpt) and (source.path, function.excerpt.first) not in avoid
                       and demonstrates(requirement, source.path, "\n".join(   # with its signature
                           source.lines[max(0, function.excerpt.first - 3):function.excerpt.last]))]
         # A whole function before a part of a longer one, and both before a part of main().
         named.sort(key=lambda item: (not wrote(item[1]), item[0]))
-        fallback = named[0][1] if named and any(named[0][0]) else None
+        fallback = named[0][1] if named and any(named[0][0][1:3]) else None
         named = [] if fallback else [excerpt for _, excerpt in named]
         if named:
             # The first function with enough in it to explain, else the first one.
-            linked[requirement] = next((excerpt for excerpt in named if wrote(excerpt) == wrote(named[0])
-                                        and excerpt.last - excerpt.first + 1 >= MIN_BODY_LINES), named[0])
+            same = [excerpt for excerpt in named if wrote(excerpt) == wrote(named[0]) and aside(excerpt.source.path) == aside(named[0].source.path)]
+            linked[requirement] = next((excerpt for least in (MIN_BODY_LINES + 3, MIN_BODY_LINES) for excerpt in same
+                                        if excerpt.last - excerpt.first + 1 >= least), named[0])
         if requirement in linked:
             continue
         available = []
@@ -196,8 +204,8 @@ def requirement_links(priorities, sources, *, avoid=frozenset(), wrote=lambda ex
 
         def rank(function):
             excerpt = function.excerpt
-            return (not wrote(excerpt), peripheral(excerpt.source.path)[0], weak_name(function.name), is_part(function.name),
-                    excerpt.last - excerpt.first + 1 < MIN_BODY_LINES,
+            return (not wrote(excerpt), peripheral(excerpt.source.path)[0], aside(excerpt.source.path), weak_name(function.name), is_part(function.name),
+                    sum(excerpt.last - excerpt.first + 1 < least for least in (MIN_BODY_LINES, MIN_BODY_LINES + 3)),   # nothing much to explain
                     mostly_prints(excerpt), -len(wanted & terms(f"{function.name} {excerpt.text}").keys()),
                     -(min(excerpt.last - excerpt.first + 1, 30) // 6),   # among equals, one with more to explain
                     excerpt.source.path, excerpt.first)
@@ -240,7 +248,7 @@ def adaptation_questions(name, excerpt):
     """Ask how the code would change under a new constraint. Level 4 of the skill scale."""
     text = "\n".join(line for line in excerpt.text.split("\n") if not line.lstrip().startswith(("#", "//", "*")))
     situation = next((words for pattern, words in _ADAPTATIONS if re.search(pattern, text, re.I | re.S)), _ANY_ADAPTATION)
-    path = " ".join(excerpt.source.path.split())
+    path = short_path(excerpt.source.path)
     return (f"Suppose {situation}. In {path}, would {name} still cope as it is written? What would you change, and why?",
             f"For {name} in {path}, which part would you change first for that, and what would its callers notice?")
 
@@ -254,14 +262,14 @@ class DesignChoice:
     found: str = ""     # the matched code, one line
 
     def questions(self):
-        place = f"In {self.excerpt.source.repo}/{self.excerpt.source.path},"
+        place = f"In {short_path(self.excerpt.source.path)},"
         article = "the " if self.construct in {"dict", "dictionary", "hash map", "map", "set", "ArrayList", "LinkedList",
                                                "vector", "deque", "with open", "JOIN"} else ""
         ask = _CHOICE_QUESTIONS.get(self.construct, "why does {name} use {construct} rather than an alternative?")
         used = {"explicit error": "that error", "exception handling": "the error handling",
                 "early return": f"\"{self.found}\""}.get(self.construct, article + self.construct)
         return (f"{place} {ask.format(name=self.name, found=self.found, construct=self.construct)}",
-                f"{place} what does {used} do inside {self.name}?")
+                f"{place} what would go wrong in {self.name} without {used}?")
 
     def statement(self):
         """The decision in one sentence, for the brief."""
@@ -311,8 +319,8 @@ def design_choice(project, functions):
             documented.extend(("the documented design", _excerpt(source, n, min(n + 2, len(source.lines))))
                               for n in range(1, len(source.lines) + 1))
     wrote = project.ownership.wrote if project.ownership is not None else lambda excerpt: True
-    chosen.sort(key=lambda item: (not wrote(item[1]), peripheral(item[1].source.path)[0], is_part(item[0])))
-    others.sort(key=lambda item: (not wrote(item[1]), peripheral(item[1].source.path)[0], is_part(item[0])))
+    chosen.sort(key=lambda item: (not wrote(item[1]), peripheral(item[1].source.path)[0], aside(item[1].source.path), is_part(item[0])))
+    others.sort(key=lambda item: (not wrote(item[1]), peripheral(item[1].source.path)[0], aside(item[1].source.path), is_part(item[0])))
     # The candidate's own code first, even when a teammate's function was chosen for another question.
     chosen, others = [item for item in chosen if wrote(item[1])], [item for item in chosen if not wrote(item[1])] + others
     others.sort(key=lambda item: not wrote(item[1]))

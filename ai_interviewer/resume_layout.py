@@ -210,6 +210,30 @@ def likeness(repo, title):
     return sum(len(word) for word in own if any(alike(word, other) for other in words)) / max(1, sum(map(len, own)))
 
 
+_LINK_WORD = re.compile(r"^(?P<title>\S.*?)\W+(?:github|gitlab|source code|repository)\W*$", re.I)
+
+
+def _linked_entry(resume, key, links):
+    """The entry of any section that carries the link, such as a project under "Events", or None.
+
+    The PDF text shows only the word "GitHub" there. The links come in the order of the page, so the third repository link belongs
+    to the third such word. Used only when there are as many words as links.
+    """
+    targets = [found for link in links if (found := link_key(link)) and found.count("/") == 2
+               and found.split("/")[0] == key.split("/")[0]]
+    lines = resume.splitlines(keepends=True)
+    marked = [index for index, line in enumerate(lines) if (match := _LINK_WORD.match(line.strip()))
+              and not _BULLET.match(line.strip()) and ":" not in match["title"] and re.search(r"\w{3}", match["title"])]
+    if len(marked) != len(targets) or key not in targets:
+        return None
+    start = marked[targets.index(key)]
+    entry = next(iter(blocks("Projects\n" + "".join(lines[start:]))), None)
+    if entry is None or not entry.claims:
+        return None
+    title = _LINK_WORD.match(entry.title)
+    return Block(title["title"].strip(" §|") if title else entry.title, entry.header, entry.claims)
+
+
 def match_blocks(resume, repos, links):
     """(block or None, repo name or None, reason) for every project, for résumés the strict reader cannot match.
 
@@ -246,4 +270,4 @@ def match_blocks(resume, repos, links):
             placed.add(name)
     result = [(block, *taken.get(index, (None, "unmatched"))) for index, block in enumerate(found)]
     # The résumé links it, but no project title fits: it is still the candidate's project.
-    return result + [(None, name, "pdf_link") for name, key in unique.items() if name not in placed and key in linked]
+    return result + [(_linked_entry(resume, key, links), name, "pdf_link") for name, key in unique.items() if name not in placed and key in linked]

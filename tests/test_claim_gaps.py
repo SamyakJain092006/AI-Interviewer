@@ -364,6 +364,23 @@ class CompletenessTests(unittest.TestCase):
             found = judge.propose(Request(1, "own:1", "What happens if x is 0?", "It returns 0.", source, purpose="case"))
             self.assertEqual((found.relation, backend.asked), (relation, calls))
 
+    def test_a_view_without_notes_is_not_a_no(self):
+        """A failed second set of notes used to count as a yes of 0 and halved the first view's score."""
+        class OneSet(Backend):
+            sets = 0
+
+            def complete(self, *arguments, **options):
+                self.sets += 1
+                return CompletionResult("", text="", value={"answer": "notes"} if self.sets == 1 else None,
+                                        error=None if self.sets == 1 else "invalid_output")
+
+        for yes, relation in ((0.8, "supported"), (0.55, "supported")):
+            backend = OneSet(yes)
+            judge = NotesJudge(backend, PromptRenderer(lambda system, user: system + user, len), {"case": (0.5, 2.0)}, ("file", "excerpt"))
+            source = SourceExcerpt(SourceFile("r", "c", "a.py", "def f(x):\n    return x\n"), 2, 2, "    return x")
+            found = judge.propose(Request(1, "k", "What happens?", "It returns x.", source, None, "case"))
+            self.assertEqual((found.relation, backend.sets), (relation, 2))
+
     def test_an_answer_that_leaves_the_question_open_earns_nothing(self):
         feedback, prompts = self.reply(0.9, 0.1)
         self.assertIn("leaves the question open", feedback["assessment"])

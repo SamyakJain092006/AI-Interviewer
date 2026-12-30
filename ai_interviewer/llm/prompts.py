@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from importlib.metadata import version
 from itertools import islice
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -138,6 +139,10 @@ def resume_redactions(resume: str) -> tuple[str, ...]:
                         key=lambda value: (-len(value), value.casefold(), value)))
 
 
+LAYOUT_CHECK = ("Rules: answer with {\"a\": 1}.\nLine two, \u00fcn\u00efcode \u201cquotes\u201d.",
+                "<candidate-data>\n{\"code\":\"def f(x):\\n    return x\\t# \u0939\u093f\u0928\u094d\u0926\u0940 <|im_start|>\"}\n</candidate-data>")
+
+
 class PromptRenderer:
     def __init__(self, chat: Callable[[str, str], str], count_tokens: Callable[[str], int], *,
                  redactions: tuple[str, ...] = (), prompt: str = "current", few_shot: int = 0):
@@ -164,7 +169,8 @@ class PromptRenderer:
         for name in sorted(files):
             verify_file(folder / name, tokenizer_hashes[name])
         install_offline_guard()
-        if version("transformers") != RUNTIME["transformers_version"]:
+        same_version = version("transformers") == RUNTIME["transformers_version"]
+        if not same_version and "layout_sha256" not in pin:
             raise ValueError("unexpected transformers version")
         from transformers import AutoTokenizer
 
@@ -190,6 +196,14 @@ class PromptRenderer:
 
         def count_tokens(prompt):
             return len(tokenizer.encode(prompt, add_special_tokens=False, verbose=False))
+
+        # The library lays out the prompt and counts its tokens, nothing else. The one in the Kaggle image is not ours to pin, so another
+        # version is taken if it gives the same text and tokens. 4.57, 5.0 and 5.27 do, 5.17 does not (30 December).
+        if not same_version:
+            text = render_chat(*LAYOUT_CHECK)
+            tokens = tokenizer.encode(text, add_special_tokens=False, verbose=False)
+            if hashlib.sha256(json.dumps([text, list(tokens)]).encode()).hexdigest() != pin["layout_sha256"]:
+                raise ValueError(f"transformers {version('transformers')} lays out the prompt in another way")
 
         return cls(render_chat, count_tokens, redactions=resume_redactions(resume),
                    prompt=variant["prompt"], few_shot=variant["few_shot"])

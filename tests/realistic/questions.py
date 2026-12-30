@@ -55,6 +55,8 @@ def rows(candidate):
             continue
         kind = session.purpose(key)
         source = session.sources[key]
+        if not hasattr(source, "text"):   # an account from the résumé: recorded, never judged
+            continue
         yield {"candidate": Path(candidate).name, "key": key, "area": session.areas[key], "purpose": kind,
                "project": session._project_of(key), "question": session.questions[key],
                "evidence": source.evidence(), "code": source.text}

@@ -79,7 +79,7 @@ class StatusProbeTests(unittest.TestCase):
 
         interview = self.start(shadow_query)
         self.assertIsNone(interview.probe)
-        self.assertTrue(interview.suggest()["question"].startswith("In "))
+        self.assertRegex(interview.suggest()["question"], r"^(?:In |Walk me through |What happens inside )")
 
     def test_carriage_return_only_source_does_not_produce_invalid_code_lines(self):
         def change_line_endings(repo):
@@ -92,4 +92,4 @@ class StatusProbeTests(unittest.TestCase):
             citation = source.evidence()
             if citation["type"] == "code":
                 self.assertNotEqual(citation["path"], "parceltrack/store.py")
-        self.assertTrue(interview.suggest()["question"].startswith("In "))
+        self.assertRegex(interview.suggest()["question"], r"^(?:In |Walk me through |What happens inside )")

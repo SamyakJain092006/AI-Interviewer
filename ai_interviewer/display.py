@@ -173,31 +173,67 @@ def brief_html(brief):
     return _card("Interviewer brief", content)
 
 
-def suggestion_html(suggestion, number, code=""):
-    """`code`: the lines behind the question. Only for a human interviewer, never in AI-only mode."""
+def suggestion_html(suggestion, number, code="", change=""):
+    """`code`: the lines behind the question. Only for a human interviewer, never in AI-only mode. `change`: the diff that a
+    question about a commit is about. The candidate may see it, because nobody remembers a commit by its number."""
     if not suggestion.get("question"):
         return _card("The interview is complete", f"<div>{_text(suggestion.get('reason'))}</div>", _GREY)
     area = _AREAS.get(suggestion.get("area"), ("", ""))
     content = (f'<div style="font-size:16.5px;margin:4px 0 10px">{_text(suggestion["question"])}</div>'
                f'<div>{_chip(area[0], _BLUE) if area[0] else ""} &nbsp;{_light(_text(suggestion.get("project")))}</div>'
                f'<div style="margin-top:8px"><b>Why now:</b> {_text(suggestion.get("reason"))}</div>')
-    if code:
+    if change:
+        content += _fold("The change this question is about (the candidate may look at it)",
+                         f'<pre style="font-size:12px;line-height:1.45;overflow-x:auto;padding:10px;border-radius:6px;background:rgba(130,130,130,.12);white-space:pre">'
+                         + "\n".join(f'<span style="color:{"#1a7f37" if line[:1] == "+" else "#cf222e" if line[:1] == "-" else "inherit"}">{escape(line)}</span>' for line in change.split("\n"))
+                         + "</pre>", True)
+    if code and not change:
         content += _fold("Show the code behind this question (for the interviewer, not the candidate)",
                          f'<pre style="font-size:12px;line-height:1.45;overflow-x:auto;padding:10px;border-radius:6px;background:rgba(130,130,130,.12);white-space:pre">'
                          f"{escape(code)}</pre>")
     return _card(f"Question {number} of at most 10", content)
 
 
+_SCORE = re.compile(r"(\d+) of 100 for (correctness|completeness) \((\d+) or more")
+
+
+def _bars(text):
+    """Each score as a bar with its mark, green from the mark on."""
+    rows = ""
+    for value, name, mark in _SCORE.findall(text):
+        colour = _GREEN if int(value) >= int(mark) else _AMBER
+        rows += (f'<div style="display:flex;align-items:center;gap:10px;margin:4px 0"><span style="width:96px">{name.capitalize()}</span>'
+                 f'<span style="position:relative;display:inline-block;width:200px;height:12px;border-radius:6px;background:rgba({_GREY},.22)">'
+                 f'<span style="position:absolute;left:0;top:0;height:12px;border-radius:6px;width:{min(100, int(value))}%;background:rgba({colour},.75)"></span>'
+                 f'<span style="position:absolute;left:{min(100, int(mark))}%;top:-3px;height:18px;border-left:2px solid currentColor;opacity:.6"></span></span>'
+                 f'<b>{value}</b> <span style="white-space:nowrap">{_light(f"of 100, mark {mark}")}</span></div>')
+    return f'<div style="margin:8px 0 10px">{rows}</div>' if rows else ""
+
+
+def _explained(text):
+    """The feedback line by line: scores as bars, and the start of a line up to the colon as its title."""
+    first, *rest = [line for line in text.split("\n") if line.strip()] or [""]
+    content = f"<div>{_text(first)}</div>"
+    for line in rest:
+        if line.startswith("Score:"):
+            content += _bars(line)
+            continue
+        title, colon, body = line.partition(": ")
+        content += f'<div style="margin-top:8px"><b>{_text(title)}{colon.strip()}</b> {_text(body)}</div>' if colon else f'<div style="margin-top:8px">{_text(line)}</div>'
+    return content
+
+
 def feedback_html(feedback):
     text = re.sub(r"^Turn \d+\.\s*", "", str(feedback.get("assessment") or ""))
-    colour, label = next((found for pattern, found in (
+    colour, label = next((found for pattern, found in (   # the first line holds the result, the others quote the candidate and the model
         (r"No answer was given", (_GREY, "No answer")),
         (r"Unconfirmed model verdict", (_AMBER, "Not confirmed yet")),
+        (r"may differ from the code", (_AMBER, "May differ from the code")),
         (r"conflicts with|explicitly denied", (_RED, "Conflicts with the code")),
         (r"^(?:Explained|Supported)", (_GREEN, "Confirmed by the code")),
         (r"account (?:of their contribution )?is recorded", (_BLUE, "Recorded")),
-        (r"leaves the question open", (_AMBER, "Right so far, but incomplete"))) if re.search(pattern, text)), (_AMBER, "Not confirmed"))
-    content = f"<div>{_text(text)}</div>"
+        (r"leaves the question open", (_BLUE, "Partly right"))) if re.search(pattern, text.partition("\n")[0])), (_AMBER, "Not confirmed"))
+    content = _explained(text)
     if feedback.get("follow_up"):
         content += f'<div style="margin-top:8px"><b>Good follow-up:</b> {_text(feedback["follow_up"])}</div>'
     return _card(f"Feedback &nbsp;{_chip(label, colour)}", content, colour)
@@ -229,6 +265,8 @@ def report_html(report):
     sentences = _sentences(report.get("summary"))
     if sentences and sentences[0].rstrip(".") == verdict:
         sentences = sentences[1:]   # the box above says it
+    answers = [item for item in _items(report.get("heuristics")) if re.fullmatch(r"Turn \d+ answer", str(item.get("name")))]
+    sentences = [text for text in sentences if not (answers and text.startswith("Scores for correctness"))]
     projects = _items(report.get("projects"))
     # The list of projects with their verdicts is a table below.
     sentences = [text for text in sentences if not (projects and text.startswith(f"{projects[0].get('name')} ({projects[0].get('verdict')})"))]
@@ -243,6 +281,10 @@ def report_html(report):
             rows.append((f"<b>{_text(project.get('name'))}</b><br>{_light(_text(project.get('repo') or 'no repository supplied'))}",
                          _chip(project.get("verdict"), _VERDICTS.get(project.get("verdict"), (_GREY,))[0]), own, _light(references(project.get("evidence"), 3)) or "–"))
         content += _heading("Projects") + _table(("Project", "Verdict", "Candidate's share", "Evidence"), rows)
+    if answers:
+        content += _heading("Answers", "how well each one matches the code and answers the question") + _table(("Turn", "Scores", "Result"), [
+            (f"<b>{_text(item['name'].split()[1])}</b>", _bars(str(item.get("raw_value"))),
+             _chip(item.get("verdict"), {"Confirmed": _GREEN, "Conflicts with the code": _RED}.get(item.get("verdict"), _AMBER))) for item in answers], ("50px", "430px"))
     skills = report.get("skills") or {}
     content += _heading("Skills", "0 to 4 dots; “not shown” means no answer confirmed it, not that the skill is missing")
     content += _table(("Area", "Level", "Evidence"), [(f"<b>{name}</b><br>{_light(question)}", _level((skills.get(area) or {}).get("level")),
@@ -296,6 +338,24 @@ def code_behind(suggestion, folders, limit=60):
             if shown.returncode == 0:
                 lines = shown.stdout.decode("utf-8", "replace").split("\n")
                 return "\n".join(line[:200] for line in lines[:limit]) + ("\n…" if len(lines) > limit else "")
+    return ""
+
+
+def change_behind(suggestion, folders, limit=60):
+    """The part of the commit that the question names, without the commit message, which can tell the answer."""
+    import subprocess
+
+    item = next((item for item in _items(suggestion.get("evidence")) if item.get("type") == "commit"), None)
+    folder = folders.get(item.get("repo")) if item else None
+    question = str(suggestion.get("question"))
+    if folder is None or str(item["commit"])[:8] not in question:
+        return ""
+    shown = subprocess.run(["git", "-C", folder, "show", "--no-color", "--no-ext-diff", "--no-textconv", "--format=", "-p", "-U3", item["commit"]], capture_output=True, timeout=5)
+    for part in re.split(r"(?m)^(?=diff --git )", shown.stdout.decode("utf-8", "replace") if shown.returncode == 0 else ""):
+        path = re.search(r"(?m)^\+\+\+ b/(.+)$", part)
+        if path and any(path[1] == word or path[1].endswith("/" + word) for word in re.findall(r"[\w./-]+\.\w+", question)):
+            lines = part[part.index("@@"):].rstrip("\n").split("\n") if "@@" in part else []
+            return f"{path[1]}\n\n" + "\n".join(line[:200] for line in lines[:limit]) + ("\n…" if len(lines) > limit else "")
     return ""
 
 

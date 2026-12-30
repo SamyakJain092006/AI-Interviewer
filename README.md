@@ -9,7 +9,7 @@ An offline system that reads a candidate's resume projects and Git history, plan
 3. **Judge.** When a question is asked, a local model writes short notes from the code. The answer is then compared with the notes and the code. The interviewer's own questions are matched to code in the same way.
 4. **Report.** A verdict, a level per area and per job requirement, and the conversation moment and code behind each. When the evidence is thin the verdict is Inconclusive.
 
-The model is GLM-4-9B-0414 (4-bit, llama.cpp) on one T4 GPU. If it cannot load, the interview still runs and judges almost nothing.
+The model is Qwen 3.5 9B (4-bit, llama.cpp) on one T4 GPU. If it cannot load, the interview still runs, judges almost nothing, and says so in the brief and the report.
 
 ## Layout
 

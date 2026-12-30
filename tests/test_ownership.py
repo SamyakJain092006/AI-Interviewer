@@ -6,6 +6,7 @@ from subprocess import run
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
+from ai_interviewer.ownership import without_change
 from ai_interviewer.interviewer import Interviewer
 from ai_interviewer.llm.adapter import HybridWorker
 from tests.test_claim_worker import Scripted, worker
@@ -117,6 +118,54 @@ class OwnershipTests(TestCase):
         self.assertEqual(question["evidence"][0]["type"], "commit")
         self.assertEqual(session.report()["verdict"], "Author")
         self.assertEqual(session.report()["skills"]["ownership"]["level"], 2)
+
+    def hunk(self, before, after, name="app.rs"):
+        self.fixture.commit("keep.py", BODY)
+        self.fixture.commit(name, before)
+        self.fixture.commit(name, after)
+        return self.fixture.start().preparation.projects[0].ownership.hunk
+
+    def test_edited_comments_and_moved_code_are_no_change(self):
+        user = 'fn extract_user(headers: &HeaderMap) -> String {\n    let name = headers.get("name");\n    "Anonymous".to_string()%s\n}\n'
+        listed = "\npub fn get_problems(state: State) -> Vec<Problem> {\n    let rows = state.query();\n    rows.collect()\n}\n"
+        create = "\npub fn create_problem(state: State) {\n    state.insert();\n    state.commit();\n}\n"
+        before, after = user % "" + listed + create, user % " // the default" + create + listed
+        found = self.hunk(before, after)
+        self.assertNotIn("changed app.rs", found.questions()[0])   # only the first version of the file is left to ask about
+        self.assertIn("added code", found.questions()[0])
+
+    def test_the_question_names_the_function_whose_code_changed(self):
+        first = "fn load(path: &str) -> String {\n    let text = read(path);\n    text.trim().to_string()\n}\n"
+        second = "\nfn total(words: &[String]) -> usize {\n    let count = words.len();\n    count\n}\n"
+        found = self.hunk(first + second, first.replace("text.trim().to_string()", "text.trim().to_string() // tidy") + second.replace("words.len()", "words.iter().count()"))
+        self.assertIn("near total.", found.questions()[0])
+
+    def test_a_call_is_not_the_place_of_a_change(self):
+        first = 'int main()\n{\n    Engine engine;\n    assert(engine.submit(1));\n    assert(engine.submit(2));\n    return 0;\n}\n'
+        found = self.hunk(first, first.replace("    assert(engine.submit(2));", "    if (!engine.submit(2)) return 1;"), "main.cpp")
+        self.assertIn("near main.", found.questions()[0])
+
+    def test_the_question_quotes_the_change_and_the_judge_reads_the_question_without_it(self):
+        first = "int main()\n{\n    char *line = read();\n    if (blank(line)) continue;\n    use(line);\n    free(line);\n    return 0;\n}\n"
+        question = self.hunk(first, first.replace("if (blank(line)) continue;", "if (blank(line)) {\n        free(line);\n        continue;\n    }"), "main.cpp").questions()[0]
+        self.assertIn("free(line);", question)   # also when the same line stands elsewhere in the block
+        self.assertNotIn("\n", question)
+        self.assertTrue(without_change(question).endswith("why did you change it?"))
+
+    def test_after_a_forgotten_commit_the_others_come_last(self):
+        self.history()
+        session = self.fixture.start()
+        hunk = next(key for key, (_, detail) in session.assessment_probes.items() if detail == "hunk")
+        session.asked(session.questions[hunk])
+        session.record("")
+        self.assertTrue(session._forgot_a_commit())
+        kinds = [session.assessment_probes.get(key, (None, None))[1] == "hunk" for key in session._remaining()]
+        self.assertEqual(kinds, sorted(kinds))
+
+    def test_a_new_function_is_not_the_place_of_a_change(self):
+        pick = "def _pick(index, seats):\n    seat = index % seats\n    return seat\n"
+        found = self.hunk(pick, "def _seat(rel, seats):\n    assert rel < seats\n    return rel\n\n\n" + pick.replace("index % seats", "_seat(index, seats)"), "actions.py")
+        self.assertNotIn("near _seat", found.questions()[0])
 
     def test_scoped_contributor_only_gets_credit_for_claimed_component(self):
         self.history(self.other)

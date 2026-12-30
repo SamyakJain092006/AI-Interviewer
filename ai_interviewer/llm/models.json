@@ -107,7 +107,8 @@
       "role": "eligible",
       "license": "apache-2.0",
       "llama_cpp_arch": "qwen35",
-      "thinking_off": "enable_thinking=False in template"
+      "thinking_off": "enable_thinking=False in template",
+      "layout_sha256": "74da6361637bffe077f1e6de2c81cdfec3a56446509cd2009963f6b24e027715"
     },
     "gemma4-e4b": {
       "tokenizer_repo": "google/gemma-4-E4B-it",

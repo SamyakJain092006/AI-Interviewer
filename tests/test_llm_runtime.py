@@ -34,6 +34,7 @@ class RuntimeTests(unittest.TestCase):
 
         class Llama:
             _ctx = SimpleNamespace(ctx=object())
+            _init_sampler = None
 
             def __init__(self, **settings):
                 self.settings = settings

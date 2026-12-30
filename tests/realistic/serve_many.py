@@ -12,7 +12,7 @@ import sys
 
 from ai_interviewer.assessment import claim_terms_grounded
 from ai_interviewer.interviewer import Interviewer, Request, accept
-from ai_interviewer.llm.adapter import HybridWorker, claim_worker_from_artifacts
+from ai_interviewer.llm.adapter import DEFAULT_MODEL, HybridWorker, claim_worker_from_artifacts
 
 
 class NoRules:
@@ -50,7 +50,7 @@ def main():
     arm, claim = os.environ.get("AI_INTERVIEWER_JUDGE", "hybrid"), None
     # AI_INTERVIEWER_NO_MODEL is for rehearsing the notebook on a machine without a GPU.
     if arm != "rules" and not os.environ.get("AI_INTERVIEWER_NO_MODEL"):
-        claim, _ = claim_worker_from_artifacts(Path(os.environ["AI_INTERVIEWER_ARTIFACTS"]),
+        claim, _ = claim_worker_from_artifacts(Path(os.environ["AI_INTERVIEWER_ARTIFACTS"]), os.environ.get("AI_INTERVIEWER_MODEL") or DEFAULT_MODEL,
                                                judge=os.environ.get("AI_INTERVIEWER_JUDGE_DESIGN", "notes"))
     session = None
     for line in sys.stdin:

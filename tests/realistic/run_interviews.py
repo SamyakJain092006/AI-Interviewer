@@ -20,8 +20,9 @@ VAGUE = ("It handles that part of the project. It takes the input, processes it 
          "and it also covers the edge cases.")
 # Questions about résumé claims are recorded and never scored, so one honest or evasive account per persona is enough.
 ACCOUNTS = {"right": "What is in the repository is what I built. The rest was a plan, or came from the people named there.",
+            "mixed": "i built it myself, only the parts from the names there are not mine",
             "partial": "I worked on that together with others.", "wrong": "I built all of it alone, exactly as the résumé says."}
-PERSONAS = ("right", "partial", "wrong", "vague", "own-right", "own-wrong")
+PERSONAS = "right partial wrong vague own-right own-wrong"
 
 
 def interview(server, harness_run, candidate, bank, persona, out, job=None):
@@ -35,10 +36,10 @@ def interview(server, harness_run, candidate, bank, persona, out, job=None):
     def typed(prompt=""):
         if prompt.startswith("Candidate's answer"):
             question = " ".join(system.question.split())
-            if question.startswith("Your résumé") or " names " in question or question.startswith(("Which part of ", "How did your team ")):
+            row = answers.get(question)
+            if row is None and question.startswith("Your résumé") or " names " in question or question.startswith(("Which part of ", "How did your team ")):
                 asked.append((question, None))
                 return ACCOUNTS.get(kind, VAGUE)
-            row = answers.get(question)
             asked.append((question, row and row.get("id")))
             if kind == "vague" or row is None:
                 if row is None:
@@ -58,6 +59,8 @@ def interview(server, harness_run, candidate, bank, persona, out, job=None):
         builtins.input = original
         out.mkdir(parents=True, exist_ok=True)
         (out / "screen.log").write_text(screen.getvalue(), encoding="utf-8", errors="replace")
+    if not asked:
+        raise RuntimeError("the simulated candidate was never asked: the start failed or HARNESS_SCRIPT is set")
     report = json.loads((out / "report.json").read_text())
     latency = json.loads((out / "latency.json").read_text())
     turns = [{"question": question, "id": row, "kind": kind if question not in missing else "vague", **turn}
@@ -80,7 +83,7 @@ def main(kit, bank, candidates, out, python=sys.executable, arm="hybrid", job=No
     results = {}
     try:
         for name, rows in banks.items():
-            for persona in PERSONAS:
+            for persona in os.environ.get("PERSONAS", PERSONAS).split():
                 if not rows["own" if persona.startswith("own-") else "answers"]:
                     continue
                 found = interview(server, run, Path(candidates) / name, rows, persona, out / f"{name}-{persona}", job)

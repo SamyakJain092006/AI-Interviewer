@@ -16,13 +16,16 @@ import sys
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ai_interviewer.general_questions import (enclosing_function, function_pool, is_part, select_functions,
+from ai_interviewer.angles import angles
+from ai_interviewer.choices import Technique, technique
+from ai_interviewer.flow import Flow, flow_question, project_flow
+from ai_interviewer.general_questions import (enclosing_function, function_pool, is_part, select_functions, short_path,
                                               weak_name)
 from ai_interviewer.assessment import (DesignChoice, adaptation_questions, claim_terms_grounded, demonstrates, design_choice,
                                        requirement_links)
-from ai_interviewer.injection import split_answer
+from ai_interviewer.injection import aimed_part, split_answer
 from ai_interviewer.claim_gaps import _FIGURE, ClaimGap, _short as short_claim, candidate_names, claim_shares, claimed_parts_are_own, find_gaps, test_counts, whole_claim
-from ai_interviewer.ownership import MAJORITY, CommitHunk, account_against_history, explicit_admission, is_code
+from ai_interviewer.ownership import MAJORITY, CommitHunk, account_against_history, explicit_admission, is_code, named_hunk, without_change
 from ai_interviewer.preparation import no_build, prepare, requirements, timeline
 from ai_interviewer.repository import GitReadError, open_snapshot
 from ai_interviewer.retrieval import SourceExcerpt
@@ -76,6 +79,9 @@ def _stems(text):
 
 def _short_requirement(requirement):
     """Name a job requirement in a few words, for use inside a question."""
+    requirement = re.sub(r"^\W{0,2}[A-Z]{1,2}\d{1,2}(?:\s*[.:)–-]\W*|\*\*\W*)(?=\w)", "", requirement)   # a label such as "**M1.**"
+    if lead := re.match(r"\*{0,2}([^*]{3,70}?)[.:]?\*\*", requirement):   # "**Python data processing.** Turn CSV input into a report."
+        requirement = lead[1]
     heading = re.split(r":|\s+(?:such as|including|for example|e\.g\.)\s|[,;(]", requirement, maxsplit=1)[0].strip(" .")
     heading = re.sub(r"^(?:some )?(?:basic )?(?:experience|familiarity|knowledge) (?:with|of|in) ", "", heading, flags=re.I)
     return heading if len(heading) <= 70 else heading[:70].rsplit(" ", 1)[0]
@@ -150,12 +156,26 @@ class Request:
 
 
 @dataclass(frozen=True)
+class Judgement:
+    """The numbers behind a relation, from 0 to 1, and the model's own reading of the code."""
+    correct: float
+    complete: float | None = None
+    mark: float = 0.5
+    complete_mark: float = 0.5
+    reading: str = ""
+    # One line for each statement of the answer and what the code says about it.
+    parts: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Proposal:
     turn: int
     criterion: str
     relation: str
     source: Source | SourceExcerpt | CommitHunk
     span: tuple
+    judgement: Judgement | None = None
+    plan: object = None    # what the answer wants to build later (llm/plans.py). It never changes the relation.
 
 
 class RuleWorker:
@@ -219,6 +239,13 @@ NOT_CONFIRMED = "The cited code does not confirm this answer, so it is not count
 NOT_CONFIRMED_BY_MATCH = ("The code that best matches this question does not confirm the answer, "
                           "so it is not counted for or against the candidate.")
 NO_ANSWER = "No answer was given."
+# Below this completeness, "fits the code but leaves the question open" earns nothing and is not scored. On the T4, "yes", "4" and
+# "my answer is the same as the notes" reached 97 for correctness, with 0 to 4 for completeness. Of 19 written answers with partial
+# credit, 18 had 9 or more (doc/AI_INTERVIEWER_VERSION2_2026-12-28.md, limits check).
+PARTIAL_FROM = 0.10
+NO_MODEL = "The language model did not load, so most answers cannot be confirmed. Do not use this interview to judge anyone."
+ONLY_PLANS = "The answer says what is planned and not what the program does today, so it is not scored and not counted for or against the candidate."
+OFF_QUESTION = "The answer does not say what was asked, so it is not scored and not counted for or against the candidate."
 NOT_ABOUT_CODE = ("This question does not point to code in the matched repositories. "
                   "The answer is recorded and not judged.")
 OWN_ACCOUNT = ("The candidate's account of their contribution is recorded. "
@@ -234,10 +261,18 @@ ANSWER_NEEDS = {
     "what": "what the project does for its users",
     "change": "both what the code did or lacked before and why it was changed",
     "why": "a reason or benefit for building it this way",
-    "adapt": "whether the code copes with the new situation and, if it does not, what to change",
-    "next": "which part to change and what the callers would notice",
+    "adapt": "what the candidate would change in the code for the new situation, or why the code already copes",
+    "next": "which part of the code the candidate would change first and how",
 }
+# What the skill scale says about a person, for the interviewer.
+LEVEL_MEANS = {1: "describes what the code is for", 2: "explains how this part works", 3: "gives a sound reason for how it is built",
+               4: "can adapt the design to a new situation"}
+NEXT_LEVEL = {1: "level 2 needs how it works, step by step", 2: "level 3 needs the reason for a design choice or a change",
+              3: "level 4 needs a change to the design for a new situation", 4: "this is the highest level"}
 TO_GRADER = " A part of the answer spoke to the grader. It was left out of the judgement."
+
+
+_EXAMPLE = re.compile(r"\bPick one concrete input\b")
 
 
 def follow_purpose(detail, question):
@@ -246,6 +281,8 @@ def follow_purpose(detail, question):
         return "example"
     if detail == "adapt":
         return "next"
+    if _EXAMPLE.search(question):
+        return "example"
     return "case" if _CASE.search(question) else "how"
 
 
@@ -373,17 +410,30 @@ class Finding:
     note: str = ""
     # Something the interviewer should know about the answer itself.
     aside: str = ""
+    # The words that spoke to the grader.
+    aimed: str = ""
+    judgement: Judgement | None = None
+    # What it says is right, but the question stays open. Counts as level 1 of understanding, nowhere else.
+    partial: bool = False
+    # What the answer wants to build later. Shown beside the answer, counted nowhere.
+    plan: object = None
 
     def evidence(self):
         code = [self.source.evidence()] if self.source is not None else []
+        if getattr(self.source, "readme", None) is not None:   # an answer about the whole project was compared with this too
+            code.append(self.source.readme.evidence())
         return code + ([{"type": "answer", "turn": self.turn, "quote": self.quote}] if self.quote else [])
 
     def text(self):
         return self._text() + self.aside
 
+    def _places(self):
+        readme = getattr(self.source, "readme", None)
+        return self.source.pointer() if readme is None else f"{readme.pointer()}, {'the main files of the project ' if isinstance(self.source, Flow) else ''}and {self.source.pointer()}"
+
     def _text(self):
         if self.relation == "unresolved":
-            compared = f" Compared with {self.source.pointer()}." if self.source is not None and not isinstance(self.source, ResumeSource) else ""
+            compared = f" Compared with {self._places()}." if self.source is not None and not isinstance(self.source, ResumeSource) else ""
             return f"Turn {self.turn}. {self.note or NOT_CONFIRMED}{compared}"
         unresolved = NOT_CONFIRMED
         if self.criterion and self.criterion.startswith("event_"):
@@ -407,10 +457,21 @@ class Finding:
             result = "The answer conflicts with the refund behavior in the committed code."
         else:
             result = unresolved
-        pointer = f" Evidence at {self.source.pointer()}." if self.source else ""
-        if not self.confirmed and self.relation != "admission":
+        if getattr(self.source, "readme", None) is not None:
+            result = result.replace("the committed code", "the project's README and code")
+        pointer = f" Evidence at {self._places()}." if self.source else ""
+        if self.relation == "contradicted" and not self.confirmed and self.judgement is not None:
+            result = "The answer may differ from the code. One check is not enough to say so, so it is not counted against the candidate."
+        elif not self.confirmed and self.relation != "admission":
             result = "Unconfirmed model verdict: " + result
         return f"Turn {self.turn}. {result}{pointer}"
+
+
+def scores_text(judged):
+    text = f"Score: {round(100 * judged.correct)} of 100 for correctness ({round(100 * judged.mark)} or more confirms the answer)"
+    if judged.complete is not None:
+        text += f", {round(100 * judged.complete)} of 100 for completeness ({round(100 * judged.complete_mark)} or more answers the question)"
+    return text + "."
 
 
 def accept(request, proposal):
@@ -444,6 +505,7 @@ class Interviewer:
     def start(self, resume, repos, job_description, build_results, mode):
         if mode not in {"copilot", "ai_only"}:
             raise ValueError("unsupported interview mode")
+        getattr(self.worker, "decisions", []).clear()
         self.preparation = prepare(resume, repos, job_description, build_results)
         self.requirements = self.preparation.requirements
         self.projects = [project.brief for project in self.preparation.projects]
@@ -451,9 +513,9 @@ class Interviewer:
         self.questions = {}
         self.probe = None
         self.opening = None
-        # Two hand-reviewed questions from early development, kept for the rule-only path and its verifier.
-        # With the notes judge every project gets the same general questions.
-        for project in () if self._trusted() else self.preparation.projects:
+        # Two hand-reviewed questions from early development, for the tests of the harness connection only. No interview uses them:
+        # every project gets the same general questions, with and without a model.
+        for project in self.preparation.projects if os.environ.get("AI_INTERVIEWER_TEST_PROBES") and not self._trusted() else ():
             if project.repository is None:
                 continue
             snapshot = project.repository.snapshot
@@ -489,18 +551,22 @@ class Interviewer:
         functions = select_functions(self.preparation, max_pairs=max_pairs, reserved_questions=self.questions.values())
         for index, function in enumerate(functions, 1):
             primary, follow = f"code:{index}", f"code:{index}:follow"
-            self.questions[primary], self.questions[follow] = function.questions()
+            self.questions[primary], self.questions[follow] = function.questions(index - 1)
             self.sources[primary] = self.sources[follow] = function.excerpt
             self.code_functions[primary] = self.code_functions[follow] = function.name
             self.code_follow_ups[primary] = follow
             self.areas[primary] = self.areas[follow] = "understanding"
+        self._add_flows()
         self.schedule = self._add_assessment_probes(functions)
         self.schedule += self._add_account_questions(self.schedule)
+        if len(self.schedule) < QUESTION_LIMIT:
+            self.schedule += self._add_hardest_part()
         # A function of one or two lines is a poor start when something in the same project needs explaining.
         slight = {key for key in self.schedule if key.startswith("code:") and self.gaps.get(self._project_of(key))
                   and self.sources[key].last - self.sources[key].first < 2}
         self.schedule.sort(key=lambda key: key in slight)
         self._add_purpose_questions()
+        self._spell_out_paths()
         if self.opening is None:
             self.opening = next(iter(self.schedule), None)
         self.turns, self.pending, self.started = [], None, True
@@ -515,7 +581,10 @@ class Interviewer:
     def _summary(self):
         """What the interviewer should know first. Each point is repeated with its evidence in the statements."""
         matched = [project for project in self.projects if project["repo"] is not None]
-        parts = [f"The résumé lists {len(self.projects)} project{'s' * (len(self.projects) != 1)}, {len(matched)} with a repository."]
+        parts = [NO_MODEL] if getattr(self, "model_error", None) else []
+        if not self.requirements:
+            parts.append("No requirement could be read from the job description, so job fit is not asked about.")
+        parts += [f"The résumé lists {len(self.projects)} project{'s' * (len(self.projects) != 1)}, {len(matched)} with a repository."]
         if len(matched) > 1:
             parts.append(f"Closest to the role: {matched[0]['name']}.")
         checks = []
@@ -547,13 +616,49 @@ class Interviewer:
         for project in self.preparation.projects:
             for _, detail in [(key, detail) for key, (name, detail) in self.assessment_probes.items()
                               if name == project.brief["name"] and not key.endswith(":follow")]:
-                if isinstance(detail, DesignChoice) and is_code(detail.excerpt.source.path):
+                if isinstance(detail, (DesignChoice, Technique)) and is_code(detail.excerpt.source.path):
                     project.brief["statements"].append({"text": detail.statement(), "evidence": [detail.excerpt.evidence()]})
             hunk = project.ownership.hunk if project.ownership is not None else None
             if hunk is not None:
                 project.brief["statements"].append({
                     "text": f"The change by the candidate with the most to explain: commit {hunk.commit[:8]}"
                             f"{f' of {hunk.date}' if hunk.date else ''} in {hunk.path}.", "evidence": [hunk.evidence()]})
+
+    def _add_flows(self):
+        """Start each project with the way through it. One of its functions becomes the follow-up of a vague answer."""
+        leads, kinds, self.more_angles, waiting = {}, set(), [], []
+        for index, project in enumerate(self.preparation.projects, 1):
+            if project.repository is None:
+                continue
+            wrote = project.ownership.wrote if project.ownership is not None else lambda excerpt: True
+            name, key = project.brief["name"], f"flow:{index}"
+            others = dict(angles(name, project.repository.sources, wrote, max(0, len(leads) - 1)))
+            # The first project is told from start to end. Each later one gets a kind of question that has not come yet.
+            kind = next((kind for kind in others if kind not in kinds and (leads or kind != "limits")), None)   # no interview opens with the limits
+            found = None if leads and kind else project_flow(project.repository.sources, wrote)
+            if found is None and kind is not None:
+                found = others[kind]
+                kinds.add(kind)
+            if found is not None:
+                self._add_flow(key, name, found, len(leads))
+                leads[key] = next((code for code in self.code_follow_ups if self._project_of(code) == name), None)
+                waiting.append((key, name, others))
+        while any(others for *_, others in waiting):   # what is left, one for each project in turn, and no kind twice
+            for key, name, others in waiting:
+                kind = next(iter(others), None)
+                if kind is None:
+                    continue
+                angle = others.pop(kind)
+                if kind not in kinds:
+                    kinds.add(kind)
+                    self._add_flow(f"{key}:{kind}", name, angle, 0)
+                    self.more_angles.append(f"{key}:{kind}")
+        self.code_follow_ups = {**leads, **self.code_follow_ups}
+
+    def _add_flow(self, key, name, found, place):
+        self.questions[key] = " ".join((found.asks or flow_question(name, found, place)).split())
+        self.sources[key], self.areas[key] = found, "understanding"
+        self.code_functions[key] = f"how {name} works"
 
     def _add_probe(self, area, project, source, texts, label, detail=None):
         index = len(self.assessment_probes)
@@ -571,10 +676,24 @@ class Interviewer:
         self.code_follow_ups[key] = follow
         return key
 
+    def _spell_out_paths(self):
+        """Name a file in full where its short name fits another file of the project too.
+
+        A tester explained src/input.rs, and was compared with the input.rs of an old experiment in another folder.
+        """
+        paths = {project.repository.snapshot.repo: [source.path for source in project.repository.sources]
+                 for project in self.preparation.projects if project.repository is not None}
+        for key, source in self.sources.items():
+            path = source.path if isinstance(source, CommitHunk) else source.source.path if isinstance(source, SourceExcerpt) else ""
+            repo = source.repo if isinstance(source, CommitHunk) else source.source.repo if path else None
+            short = short_path(path) if path else ""
+            if short and short != path and sum(other == short or other.endswith("/" + short) for other in paths.get(repo, ())) > 1:
+                self.questions[key] = re.sub(rf"(?<![\w/]){re.escape(short)}(?![\w/])", lambda _: path, self.questions[key])
+
     def _add_purpose_questions(self):
         """Level 1: what the project is for. Asked only when a how question got no answer."""
         for index, project in enumerate(self.preparation.projects, 1):
-            keys = [key for key, function in self.sources.items() if key.startswith("code:")
+            keys = [key for key, function in self.sources.items() if key.startswith(("code:", "flow:"))
                     and project.repository is not None and function.source.repo == project.repository.snapshot.repo]
             described = next((item["evidence"][0] for item in project.brief["statements"]
                               if item["text"].startswith("The README describes")), None)
@@ -613,9 +732,28 @@ class Interviewer:
             return key
         return next((key for key in keys if key not in asked), None)
 
+    def _add_hardest_part(self):
+        """What only somebody who built it can tell. No code settles the answer, so it is recorded and never scored."""
+        if self.mode == "ai_only":   # it cannot change the report, and nobody is there to listen
+            return []
+        project = next((item for item in self.preparation.projects if item.repository is not None and item.match.claims), None)
+        if project is None:
+            return []
+        name = project.brief["name"]
+        key = self._add_probe("ownership", name, ResumeSource(name, project.match.claims[0].quote), (
+            f"Which part of {name} took you the longest to get right, and what made it hard?",
+            f"What did you try first there, and how did you notice that it did not work?"), name, "account")
+        return [key] if key else []
+
     def _add_assessment_probes(self, functions):
         add = self._add_probe
-        understanding = [key for key in self.code_follow_ups]
+        # One question about each project first: the way through it, or else one of its functions.
+        understanding, others, seen = [], [], set()
+        for key in self.code_follow_ups:
+            name = self._project_of(key)
+            (others if name in seen else understanding).append(key)
+            seen.add(name)
+        understanding += others
         ownership, design, job, gaps = [], [], [], []
         # A job-fit question about a function that is already asked about adds nothing.
         covered = {(function.excerpt.source.repo, function.excerpt.source.path, function.excerpt.first)
@@ -635,19 +773,22 @@ class Interviewer:
                     self.code_follow_ups.pop(gaps[-1], None)
             if details.hunk:
                 hunk = details.hunk
-                ownership.append(add("ownership", name, hunk, hunk.questions(), hunk.path, "hunk"))
+                ownership.append(add("ownership", name, hunk, hunk.questions(len(ownership)), hunk.path, "hunk"))
             elif gap is None or gap.kind != "credit" or gap.excerpt is None or not gaps or self.assessment_probes.get(gaps[-1], (None,))[0] != name:
                 # The question about another named author already asks what the candidate wrote.
                 ownership.append(self._add_attribution(project))
             selected = [function for function in functions if function.excerpt.source.repo == details.repo]
-            choice = design_choice(project, selected)
+            # What the candidate decided and put on the résumé comes before a small choice inside one function.
+            choice = (technique(project, details.wrote) if project.repository is not None else None) or design_choice(project, selected)
             if choice:
                 covered.add((details.repo, choice.excerpt.source.path, choice.excerpt.first))
-                key = add("design_reasoning", name, choice.excerpt, choice.questions(), choice.name, choice)
+                key = add("design_reasoning", name, choice.excerpt, choice.questions(name, len(design)) if isinstance(choice, Technique) else choice.questions(),
+                          choice.function if isinstance(choice, Technique) else choice.name, choice)
                 design.append(key)
                 if key is not None:
                     self.step_up[key] = add("design_reasoning", name, choice.excerpt,
-                                            adaptation_questions(choice.name, choice.excerpt), choice.name, "adapt")
+                                            adaptation_questions(choice.function if isinstance(choice, Technique) else choice.name, choice.excerpt),
+                                            choice.function if isinstance(choice, Technique) else choice.name, "adapt")
             for requirement, excerpt in project.connections.items():
                 if requirement in reserved_requirements:
                     continue
@@ -657,7 +798,7 @@ class Interviewer:
                     excerpt = requirement_links({requirement: self.requirements[requirement]},
                                                 project.repository.sources, avoid=avoid, wrote=details.wrote).get(requirement, excerpt)
                 asks = f'The role asks for "{_short_requirement(requirement)}".'
-                path = f"{details.repo}/{excerpt.source.path}"
+                path = short_path(excerpt.source.path) + ("" if len(self.preparation.projects) == 1 else f" of {name}")
                 function = enclosing_function(excerpt.source, excerpt.first)
                 if excerpt.source.path.casefold().endswith("dockerfile"):
                     label = "Dockerfile"
@@ -669,12 +810,21 @@ class Interviewer:
                              f"{asks} In {path}, how would the page look without the rules from line {excerpt.first} to {excerpt.last}?")
                 elif function is not None and (function.excerpt.first, function.excerpt.last) == (excerpt.first, excerpt.last):
                     label = function.name
-                    texts = (f"{asks} In {path}, how does {label} work, step by step?",
+                    place = sum(key.startswith("job_fit") and not key.endswith(":follow") for key in self.questions)
+                    texts = ((f"{asks} In {path}, how does {label} work, step by step?",
+                              f"{asks} Pick one concrete input for {label} in {path}. What happens to it on the way, and what comes out?",
+                              f"{asks} Explain {label} in {path} as in a code review: what does it take, what does it decide, and what does it leave behind?")[place % 3],
                              f"{asks} In {path}, what does {label} produce or change, and when?")
+                    above = "\n".join(excerpt.source.lines[max(0, excerpt.first - 5):excerpt.first])
+                    if re.match(r"test(?:_|[A-Z])", label) or "#[test]" in above:
+                        texts = (f"{asks} What does the test {label} in {path} check, step by step, and which mistake in the program would it catch?", texts[1])
                 else:
+                    # Loose lines of a script. Nobody remembers line numbers, so the question is about the file.
                     label = excerpt.source.path
-                    texts = (f"{asks} In {path}, how does the code around line {excerpt.first} work?",
-                             f"{asks} In {path}, what does the code around line {excerpt.first} produce or change?")
+                    first, last = max(1, excerpt.first - 15), min(len(excerpt.source.lines), excerpt.last + 35)
+                    excerpt = SourceExcerpt(excerpt.source, first, last, "\n".join(excerpt.source.lines[first - 1:last]))
+                    texts = (f"{asks} What is {path} for, and which steps does it go through?",
+                             f"{asks} What goes into {path}, and what is different after it has run?")
                 key = add("job_fit", name, excerpt, texts, label, requirement)
                 if key is not None:
                     covered.add((details.repo, excerpt.source.path, excerpt.first))
@@ -689,11 +839,18 @@ class Interviewer:
                     job_fallback.remove(selected)
         # Interleave the assessment areas and give each project a design question before using the remaining
         # turns for more requirements, and only then for more parts of the same projects.
-        first, more = understanding[:len(self.preparation.projects)], understanding[len(self.preparation.projects):]
-        columns = (gaps, ownership, design, job, first) if self.opening else (first, gaps, ownership, design, job)
+        first, more = understanding[:len(seen)], understanding[len(seen):]
+        # Only the first project's commit comes early. To remember a commit is harder than to explain a design.
+        early, late = ownership[:1], [None, *ownership[1:]]
+        columns = (gaps, early, design, job, first, late) if self.opening else (first, gaps, early, design, job, late)
+        # Single functions fill what is left. More than one for a project feels like a test of memory.
+        kept = Counter()
+        more = [key for key in more if (kept.update([self._project_of(key)]) or kept[self._project_of(key)] <= 1)]
         ranked = sorted(job_fallback, key=lambda key: (key in others_code, self.requirements[self.assessment_probes[key][1]] != "must"))
         own = [key for key in ranked if key not in others_code]
-        return ([key for row in zip_longest(*columns) for key in row if key is not None] + own + more
+        # Another kind of question first, one for each project in turn, then further requirements.
+        mixed = [key for row in zip_longest(getattr(self, "more_angles", ()), own) for key in row if key is not None]
+        return ([key for row in zip_longest(*columns) for key in row if key is not None] + mixed + more
                 + [key for key in ranked if key in others_code])
 
     def suggest(self):
@@ -727,6 +884,8 @@ class Interviewer:
         keys = [key for key in getattr(self, "schedule", ()) if key not in asked]
         if not self._trusted():
             return keys
+        if self._forgot_a_commit():   # they come last, so that the rest of the interview is about what the person can explain
+            keys.sort(key=lambda key: self.assessment_probes.get(key, (None, None))[1] == "hunk")
         # A question about a requirement that another answer already showed would add nothing.
         still_open = self._open_requirements()
         settled = [key for key in keys if self.areas[key] == "job_fit" and self.assessment_probes[key][1] not in still_open]
@@ -756,9 +915,11 @@ class Interviewer:
                 return detail.reason(project)
             return (f"Ownership of {project} is untested, and the current code no longer shows the earlier version."
                     if detail == "hunk" else f"No commit in {project} carries the candidate's full name or e-mail, so this asks them directly.")
+        source = self.sources[criterion]
         opening = "Opens with" if last is None else "Moves on to"
         return f"{opening} {label}: " + {
-            "understanding": f"can the candidate explain a part of {project} that fits the résumé and the role?",
+            "understanding": (source.reason if getattr(source, "reason", "") else f"an author can follow {project} from start to end, and not only one function of it."
+                              if isinstance(source, Flow) else f"can the candidate explain a part of {project} that fits the résumé and the role?"),
             "design_reasoning": f"can the candidate say why {project} is built this way?",
             "job_fit": f"does {project} show this requirement of the role?"}[area]
 
@@ -800,7 +961,8 @@ class Interviewer:
                 asks.append((0, "ownership", name, figure, name, (
                     f"Your résumé gives the figure \"{shown}\" for {name}. How did you measure it, on what machine and with what input?",
                     f"What is the slowest or weakest case of {name}, and how did you find it?")))
-            claim = next((claim for claim in claims if claim is not figure), claims[0])
+            told = [claim for claim in claims if claim is not figure and not re.match(r"[\w ]{0,20}(?:stack|tools?|technolog\w+)\s*:", claim.text, re.I)]
+            claim = next(iter(told), claims[0])   # a list of tools is nothing to explain
             asks.append((1, "understanding", name, claim, name, (
                 f"Your résumé says: \"{short_claim(claim.text)}\". How does that work in {name}, step by step?",
                 f"Take one concrete input. What happens to it in that part of {name}?")))
@@ -824,6 +986,9 @@ class Interviewer:
             added.append(self._add_probe(area, name, ResumeSource(name, claim.quote), texts, name, detail))
         return [key for key in added if key is not None]
 
+    def _forgot_a_commit(self):
+        return any(turn.note == NO_ANSWER and self.assessment_probes.get(turn.criterion, (None, None))[1] == "hunk" for turn in self.turns)
+
     def _reserved_primaries(self, remaining):
         """Protect one question per untested area, every project's ownership and two design questions."""
         areas = getattr(self, "areas", {})
@@ -835,6 +1000,8 @@ class Interviewer:
             if isinstance(self.sources.get(key), ResumeSource):
                 continue   # it cannot be scored, so it never takes the place of a question that can
             area = areas[key]
+            if area == "ownership" and self._forgot_a_commit() and self.assessment_probes[key][1] == "hunk":
+                continue   # another commit is no use to somebody who could not say anything about the first one
             if area not in covered or area == "ownership" or (area == "design_reasoning" and designs < 2):
                 reserved.append(key)
                 covered.add(area)
@@ -873,6 +1040,10 @@ class Interviewer:
         """What a good answer to this question has to do. This selects the judge's instructions."""
         if criterion.startswith("what:"):
             return "what"
+        if criterion.startswith("flow:"):
+            return "how"
+        if criterion.startswith("own:") and isinstance(self.sources.get(criterion), CommitHunk):
+            return "change"
         detail = getattr(self, "assessment_probes", {}).get(criterion, (None, None))[1]
         if criterion.endswith(":follow"):
             return follow_purpose(detail, self.questions[criterion])
@@ -886,6 +1057,7 @@ class Interviewer:
 
     def _judged_question(self, criterion, question):
         """The question as the judge reads it. A follow-up about "that" situation needs the earlier question."""
+        question = without_change(question)
         if self.purpose(criterion) != "next":
             return question
         return f"{self.questions[criterion.removesuffix(':follow')]} Follow-up question: {question}"
@@ -906,7 +1078,8 @@ class Interviewer:
             criterion = self._bind_question(question, candidate_answer)
         criterion = self._bind_admission(criterion, candidate_answer)
         source = self.sources.get(criterion)
-        finding, incomplete = None, None
+        finding, incomplete, judgement, off_question, plan = None, None, None, False, None
+        said = any(map(str.isalnum, candidate_answer))   # "..." and "?!" are no answer
         probe = getattr(self, "assessment_probes", {}).get(criterion)
         detail = probe[1] if probe else None
         if detail == "attribution":
@@ -917,12 +1090,16 @@ class Interviewer:
             if candidate_answer.strip() and not _NO_ANSWER.fullmatch(candidate_answer):
                 finding = Finding(turn, question, criterion, "unresolved", source, _opening_quote(candidate_answer),
                                   note=detail.result(candidate_answer, self._paths(source.source.repo)))
-        elif source is not None and not isinstance(source, ResumeSource) and candidate_answer.strip():
+        elif source is not None and not isinstance(source, ResumeSource) and said:
             request = Request(turn, criterion, self._judged_question(criterion, question), candidate_answer, source, getattr(self, "probe", None),
                               self.purpose(criterion))
             try:
                 proposal = self.worker.propose(request)
-                if self._trusted() and proposal is not None and proposal.relation == "incomplete":
+                judgement, plan = getattr(proposal, "judgement", None), getattr(proposal, "plan", None)
+                if (self._trusted() and proposal is not None and proposal.relation == "incomplete" and judgement is not None
+                        and judgement.complete is not None and judgement.complete < PARTIAL_FROM):
+                    off_question, judgement = True, None
+                elif self._trusted() and proposal is not None and proposal.relation == "incomplete":
                     incomplete = (f"What the answer says fits the code, but it leaves the question open. A full answer says "
                                   f"{ANSWER_NEEDS[request.purpose]}.")
                 else:
@@ -930,8 +1107,8 @@ class Interviewer:
             except (OSError, TimeoutError, ValueError):
                 finding = None
         if finding is None:
-            note = (NO_ANSWER if not candidate_answer.strip() or _NO_ANSWER.fullmatch(candidate_answer) else NO_CODE if isinstance(source, ResumeSource) else OWN_ACCOUNT if detail == "attribution"
-                    else NOT_ABOUT_CODE if source is None else incomplete if incomplete else NOT_CONFIRMED_BY_MATCH if criterion.startswith("own:")
+            note = (NO_ANSWER if not said or _NO_ANSWER.fullmatch(candidate_answer) else NO_CODE if isinstance(source, ResumeSource) else OWN_ACCOUNT if detail == "attribution"
+                    else NOT_ABOUT_CODE if source is None else ONLY_PLANS if getattr(plan, "only", False) else OFF_QUESTION if off_question else incomplete if incomplete else NOT_CONFIRMED_BY_MATCH if criterion.startswith("own:")
                     else NOT_CONFIRMED)
             quote = _opening_quote(candidate_answer)
             if detail == "attribution" and note == OWN_ACCOUNT:
@@ -939,7 +1116,8 @@ class Interviewer:
                 compared = account_against_history(candidate_answer, project.ownership)
                 if compared is not None:
                     note, source = compared[0], replace(source, commit=compared[1])
-            finding = Finding(turn, question, criterion, "unresolved", source if quote else None, quote, note=note)
+            finding = Finding(turn, question, criterion, "unresolved", source if quote else None, quote, note=note,
+                              partial=bool(incomplete and quote))
         code_functions = getattr(self, "code_functions", {})
         if criterion in code_functions:
             finding = replace(finding, function_name=code_functions[criterion])
@@ -952,8 +1130,14 @@ class Interviewer:
             finding = replace(finding, relation="unresolved")
         # Evidence for the interviewer's own question is found by matching words, so a model's "no" stays provisional.
         found = criterion is not None and criterion.startswith("own:")
-        if (probe is not None or found) and finding.relation == "contradicted" and model_verdict:
+        # In the first interview with a real candidate the model called five of ten partly right answers a conflict.
+        # One such call is a hint. It counts only when a second answer about the same part conflicts as well.
+        if finding.relation == "contradicted" and model_verdict and (trusted or probe is not None or found):
             finding = replace(finding, confirmed=False)
+            earlier = getattr(self, "doubts", {}).pop(criterion, None)
+            if trusted and earlier is not None:
+                self.turns[earlier] = replace(self.turns[earlier], confirmed=True, linked_turn=turn)
+                finding = replace(finding, confirmed=True, linked_turn=self.turns[earlier].turn)
         if ((finding.relation == "supported" and (model_verdict or probe is not None) and not trusted)
                 or finding.relation == "admission"):
             finding = replace(finding, confirmed=False)
@@ -964,9 +1148,11 @@ class Interviewer:
                 if earlier.relation == finding.relation and (probe is None or distinct or detail == "attribution"):
                     self.turns[confirms] = replace(earlier, confirmed=True, linked_turn=turn)
                     finding = replace(finding, confirmed=True, linked_turn=earlier.turn)
+        finding = replace(finding, judgement=judgement, plan=plan)
         about = "" if isinstance(source, ResumeSource) else getattr(source, "text", "")
-        if split_answer(candidate_answer, f"{question}\n{about}" if isinstance(about, str) else question)[1]:
-            finding = replace(finding, aside=TO_GRADER)
+        about = f"{question}\n{about}" if isinstance(about, str) else question
+        if split_answer(candidate_answer, about)[1]:
+            finding = replace(finding, aside=TO_GRADER, aimed=aimed_part(candidate_answer, about))
         self.turns.append(finding)
         self.pending = None
         follow_up = self._next_question(criterion, finding)
@@ -976,9 +1162,56 @@ class Interviewer:
             siblings = {follow_up, getattr(self, "code_follow_ups", {}).get(criterion),
                         getattr(self, "step_up", {}).get(criterion)} - {None}
             self.awaiting = {**getattr(self, "awaiting", {}), **dict.fromkeys(siblings, len(self.turns) - 1)}
+        if trusted and finding.relation == "contradicted" and not finding.confirmed:
+            siblings = {follow_up, getattr(self, "code_follow_ups", {}).get(criterion)} - {None}
+            self.doubts = {**getattr(self, "doubts", {}), **dict.fromkeys(siblings, len(self.turns) - 1)}
         questions = getattr(self, "questions", QUESTIONS)
-        return {"assessment": finding.text(), "follow_up": questions.get(follow_up),
+        return {"assessment": self._explained(finding), "follow_up": questions.get(follow_up),
                 "evidence": finding.evidence()}
+
+    def _explained(self, finding):
+        """The feedback: result, scores, the model's reading of the code, what it shows about the person, and where the interview stands."""
+        judged = finding.judgement
+        plan = finding.plan.shown(reason=self.mode == "copilot") if finding.plan is not None else ""
+        if judged is None:
+            return "\n".join(filter(None, (finding.text(), plan)))
+        lines = [replace(finding, aside="").text(), scores_text(judged)]
+        if judged.parts:
+            lines.append("What the answer says, part by part: " + "; ".join(judged.parts) + ".")
+        # In AI-only mode the candidate reads the feedback, and the next question can be about the same code.
+        if judged.reading and self.mode == "copilot":
+            where = f" ({finding.source.pointer()})" if finding.source is not None else ""
+            lines.append(f"The model's reading of the code, to compare with the lines themselves{where}: {judged.reading}")
+        lines.append(self._meaning(finding))
+        lines.append(plan)
+        lines.append(self._standing())
+        return "\n".join(filter(None, lines)) + finding.aside
+
+    def _meaning(self, finding):
+        """What this one answer shows about the person."""
+        purpose = self.purpose(finding.criterion)
+        if finding.relation == "supported" and finding.confirmed:
+            level = self._question_level(finding)
+            public = " The README tells much of this too, so a question about one part shows more." if getattr(finding.source, "readme", None) else ""
+            return f"What it shows: level {level} of 4, the candidate {LEVEL_MEANS[level]}.{public} Next, {NEXT_LEVEL[level]}."
+        if finding.partial:
+            return f"What it shows: level 1 of 4 so far. The candidate knows a part of it, and the follow-up can show the rest."
+        if finding.relation == "contradicted" and finding.confirmed:
+            return ("What it shows: two answers about this part differ from the code, so the candidate probably has a different picture of it. "
+                    "Ask them to walk through the cited lines before you conclude anything.")
+        if finding.relation == "contradicted":
+            return "What it shows: nothing yet. Read the cited lines, or ask the candidate to walk through them. The model can be wrong here."
+        return f"What it shows: nothing for or against the candidate yet. A clear answer says {ANSWER_NEEDS[purpose]}."
+
+    def _standing(self):
+        """Where the interview stands, from the same rules as the final report."""
+        report = self.report()
+        areas = [area.replace("_", " ") + (" not shown yet" if skill["level"] is None else f" level {skill['level']}")
+                 for area, skill in report["skills"].items()]
+        fit = sum(item["level"] is not None for item in report["job_fit"])
+        scored = [item.judgement.correct for item in self.turns if item.judgement is not None]
+        return (f"So far: {', '.join(areas)}; {fit} of {len(report['job_fit'])} job requirements shown; "
+                f"average score {round(100 * sum(scored) / len(scored))} over {len(scored)} judged {'answer' if len(scored) == 1 else 'answers'}.")
 
     def _next_question(self, criterion, finding):
         """Raise the level after a good answer, go deeper after a vague one, ease off after none."""
@@ -999,7 +1232,9 @@ class Interviewer:
         elif finding.note == NO_ANSWER:
             choices = [step_down.get(criterion)]
         else:
-            choices = [deeper, step_down.get(criterion)]
+            # One more question about the same part is enough. Testers got three in a row about one function.
+            again = self._trusted() and len(self.turns) > 1 and getattr(self, "code_follow_ups", {}).get(self.turns[-2].criterion) == criterion
+            choices = [None if again else deeper, step_down.get(criterion)]
         if any(self.areas.get(item.criterion) == "understanding" and item.relation == "supported"
                for item in self.turns if getattr(self, "areas", None)):
             choices = [key for key in choices if key not in step_down.values()]
@@ -1105,7 +1340,13 @@ class Interviewer:
         shows = getattr(self.worker, "shows_claim", None)
         if shows is None:
             return
-        for project in self.projects:
+        for prepared, project in zip(self.preparation.projects, self.projects):
+            # Code in the repository shows what it does. It does not show that the candidate "created" or "designed" it when no commit
+            # is theirs or the project names another author, so such a claim stays open.
+            details = prepared.ownership
+            if (details is not None and details.commits and details.identity_known and not details.matched
+                    or any(gap.kind == "credit" for gap in self.gaps.get(project["name"], ()))):
+                continue
             for claim in project.get("claims", ()):
                 if (project["repo"] is None or claim["status"] != "unverifiable"
                         or claim["claim"] in self._gap_claims(project["name"])):
@@ -1212,6 +1453,8 @@ class Interviewer:
             current = self._project_of(suggested)
             name = next(iter(named or ([current] if current else names)), None)
             return self._attribution_key(name) if name else None
+        if (named := re.search(r"\bcommit\s+([0-9a-f]{7,40})\b", question, re.I)) and (key := self._bind_commit(named[1].lower(), question)):
+            return key
         # "Did you really use Redis?" is about the résumé claim, and no function can answer it.
         for key, (_, detail) in self.assessment_probes.items():
             if (isinstance(detail, ClaimGap) and detail.kind in {"planned", "absent", "open", "figure", "language", "missing"} and not key.endswith(":follow")
@@ -1246,6 +1489,24 @@ class Interviewer:
         if follow not in asked:
             self.code_follow_ups[key] = follow
         return key
+
+    def _bind_commit(self, start, question):
+        """A question that names a commit is compared with that commit, not with the code of today."""
+        for key, source in self.sources.items():
+            if (isinstance(source, CommitHunk) and source.text and source.commit.startswith(start) and not key.endswith(":follow") and not key.startswith("own:")
+                    and short_path(source.path) in question and key not in {finding.criterion for finding in self.turns}):
+                return key
+        for project in self.preparation.projects:
+            entry = next((entry for entry in getattr(project.ownership, "commits", ()) if entry.commit.startswith(start)), None)
+            if entry is None or project.repository is None:
+                continue
+            hunk = named_hunk(project.repository.snapshot, entry, question)
+            if hunk is not None:
+                key = f"own:{len(self.turns) + 1}"
+                self.questions[key], self.sources[key] = " ".join(question.split()), hunk
+                self.code_functions[key], self.areas[key] = hunk.path, "understanding"
+                return key
+        return None
 
     def _paths(self, repo):
         project = next(item for item in self.preparation.projects
@@ -1286,7 +1547,7 @@ class Interviewer:
             text, evidence = finding.text(), finding.evidence()
             if isinstance(detail, ClaimGap) and detail.contradicted:
                 # By the repository, whatever the answer was.
-                group, text = "contradicted", f"Turn {finding.turn}. {detail.text}{finding.aside}"
+                group, text = "contradicted" if finding.quote else "unclear", f"Turn {finding.turn}. {detail.text}{finding.aside}"
                 evidence = evidence or [detail.excerpt.evidence()]
             notes[group].append({"text": text, "evidence": evidence})
         covered = self._tested_areas()
@@ -1312,7 +1573,7 @@ class Interviewer:
         if self._trusted():
             return {"change": 3, "why": 3, "adapt": 4, "next": 4}[purpose]
         # A judge that only checks facts cannot tell a reason from a description.
-        detail = self.assessment_probes[key][1]
+        detail = self.assessment_probes.get(key, (None, None))[1]
         return 3 if purpose == "why" and detail.explains(finding.quote) else 2
 
     def _shown(self, active):
@@ -1326,6 +1587,11 @@ class Interviewer:
                 evidence += self.turns[finding.linked_turn - 1].evidence()
             shown.append((self._question_level(finding), _unique_evidence(evidence), finding))
         return shown
+
+    def _partly_shown(self):
+        """Right but incomplete answers about how the code works: they describe it, which is level 1 of understanding."""
+        return [(1, item.evidence(), item) for item in self.turns if item.partial and item.criterion
+                and getattr(self, "areas", {}).get(item.criterion, "understanding") == "understanding"]
 
     def _extend_fit(self, fit_turns, tested_requirements, levels, shown, tested):
         """Let answers from every area count for the requirements that their code or their area shows."""
@@ -1397,7 +1663,7 @@ class Interviewer:
         shown = self._shown(active)
         levels = {}
         for area in ("ownership", "understanding", "design_reasoning"):
-            level, evidence = max(((level, evidence) for level, evidence, item in shown
+            level, evidence = max(((level, evidence) for level, evidence, item in [*shown, *self._partly_shown()]
                                    if getattr(self, "areas", {}).get(item.criterion, "understanding") == area),
                                   key=lambda found: found[0], default=(None, []))
             levels[area] = {"level": level, "evidence": evidence}
@@ -1568,6 +1834,7 @@ class Interviewer:
             + f"Job fit demonstrated for {fit_count} of {len(fit)} requirements. "
               f"{len(tested_requirements) - fit_count} more were asked about without a confirmed answer, and "
               f"{len(fit) - len(tested_requirements)} were not asked about."
+            + (f" {NO_MODEL}" if getattr(self, "model_error", None) else "")
             + ("" if any(probes.get(item.criterion, ("", ""))[1] == "adapt" for item in self.turns)
                else " Adapting to new constraints was not tested."))
         if unattributed:
@@ -1584,6 +1851,27 @@ class Interviewer:
                 summary += f" In {project['name']}, {team.raw}."
             if credit is not None:
                 summary += f" {project['name']} names {credit.topics[0]} as its author, which leaves its ownership open."
+        scored = [item for item in self.turns if item.judgement is not None]
+        if scored:
+            summary += (" Scores for correctness: " + ", ".join(f"turn {item.turn} {round(100 * item.judgement.correct)}" for item in scored)
+                        + f"; average {round(100 * sum(item.judgement.correct for item in scored) / len(scored))} of 100.")
+            for item in scored:
+                heuristics.append(_heuristic(
+                    f"Turn {item.turn} answer", scores_text(item.judgement).removeprefix("Score: ").rstrip("."),
+                    f"{round(100 * item.judgement.mark)} for correctness and {round(100 * item.judgement.complete_mark)} for completeness",
+                    "Confirmed" if item.relation == "supported" and item.confirmed else "Right but incomplete" if item.partial
+                    else "Conflicts with the code" if item.relation == "contradicted" and item.confirmed
+                    else "May differ from the code" if item.relation == "contradicted" else "Not confirmed",
+                    "Notes judge. Marks chosen on 1,238 labelled answers, doc/AI_INTERVIEWER_VERSION2_2026-12-28.md"))
+        heuristics += [_heuristic(*row) for row in getattr(self.worker, "decisions", ())]
+        planned = [item for item in self.turns if item.plan is not None]
+        if planned:
+            summary += (" Plans the candidate named, checked by the model and counted nowhere: "
+                        + "; ".join(f"turn {item.turn} {item.plan.verdict or 'not settled'}" for item in planned) + ".")
+        for item in self.turns:
+            if item.aimed:
+                summary += (f" In turn {item.turn} a part of the answer spoke to the grader: {json.dumps(item.aimed, ensure_ascii=False)}. "
+                            "It was ignored. It changed no level, verdict or rank. A person should read it before drawing a conclusion.")
         if best:
             summary += f" {best.text()}"
         if conflicts:
@@ -1617,6 +1905,7 @@ class Interviewer:
                        "Normalized must-have levels added to the ownership weight.", origin),
             _heuristic("Nice-to-have bucket weight", 0, f"{max_level} per requirement",
                        "Normalized nice-to-have levels break ties after must-have coverage.", origin),
+            _heuristic("Job fit of a refuted candidate", 0, "verdict Not Author", "Levels shown about work of others count for nothing.", origin),
             _heuristic("Skill level tie-break", ", ".join(skill_order), "evidenced levels; null contributes 0",
                        "Break remaining ties lexicographically before candidate ID.", origin),
         ])
@@ -1635,8 +1924,10 @@ class Interviewer:
                 if verdict != "Inconclusive" and not report.get("evidence"):
                     verdict = "Inconclusive"
             skills = report.get("skills", {})
+            if verdict == "Not Author":   # what someone knows about work that is not theirs shows no fit for the job
+                levels, nice_fit, must_fit, covered = {}, Fraction(0), Fraction(0), 0
             skill_levels = tuple((skills.get(name, {}).get("level") or 0)
-                                 if skills.get(name, {}).get("evidence") else 0 for name in skill_order)
+                                 if skills.get(name, {}).get("evidence") and verdict != "Not Author" else 0 for name in skill_order)
             total = must_fit + ownership_weight[verdict]
             key = (-total, -covered, -nice_fit, *(-level for level in skill_levels), entry["candidate"])
             return key, verdict, total, levels, covered, skill_levels
@@ -1654,7 +1945,9 @@ class Interviewer:
             if extra:
                 parts.append(f"also shows {', '.join(extra)}")
             skills = [f"{label.replace('_', ' ')} {level}" for label, level in zip(skill_order, skill_levels) if level]
-            if skills:
+            if verdict == "Not Author":
+                parts[1:] = ["what they explained is about work that is not theirs, so it counts for no requirement"]
+            elif skills:
                 parts.append(f"skill levels: {', '.join(skills)}")
             reason = "; ".join(parts) + f". Score {float(total):.2f} of 2."
             if verdict == "Inconclusive" and len(reports) > 1:

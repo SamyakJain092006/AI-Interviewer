@@ -79,6 +79,8 @@ _GENERATED = re.compile(r"(?im)^\s*(?://+|#|/\*+|\*)[^\n]*(?:@generated|auto.gen
 _PERIPHERAL_DIRS = {"demo", "demos", "scripts", "example", "examples", "sample", "samples", "bench", "benches",
                     "benchmark", "benchmarks", "test", "tests", "doc", "docs", "tutorial", "tutorials", "fixtures",
                     "extras", "tools", ".github"}
+_ASIDE = re.compile(r"(?:^|[-_ ])(?:old|legacy|rough|experiments?|prototypes?|playground|examples?|demos?|red ?team|bench(?:mark)?s?|scripts?|tools?|sandbox|archive|attic"
+                    r"|tutorials?|practice|labs?|drafts?|rehearsal|scratch|samples?|misc|tests?)(?:$|[-_ ])", re.I)
 _PERIPHERAL_STEMS = ("demo", "bench", "__init__", "test", "conf", "setup")
 # Entry points and boilerplate say little about how a project works.
 _WEAK_NAME = re.compile(r"(?:main|__\w+__|build_parser|make_parser|parse_args|usage|print_help|toString|equals|hashCode)\Z")
@@ -96,9 +98,12 @@ class Function:
     condition: str
     excerpt: SourceExcerpt
 
-    def questions(self):
-        path = " ".join(self.excerpt.source.path.split())
-        primary = f"In {path}, what does {self.name} do, and how does it do it?"
+    def questions(self, place=0):
+        """The question and its follow-up. `place` chooses between wordings, so that an interview does not repeat one sentence."""
+        path = short_path(self.excerpt.source.path)
+        primary = (f"In {path}, what does {self.name} do, and how does it do it?",
+                   f"Take {self.name} in {path}. What is its job, and which steps does it go through?",
+                   f"Which part of the work does {self.name} in {path} do, and how?")[place % 3]
         if self.condition:
             follow = f"In {path}, what happens in {self.name} when {self.condition}?"
         else:
@@ -106,11 +111,25 @@ class Function:
         return primary, follow
 
 
+def short_path(path):
+    """A file as people say it: with its folder, but without the whole way to it. The evidence has the full path."""
+    parts = " ".join(path.split()).split("/")
+    return "/".join(parts if len(parts) <= 3 and len("/".join(parts)) <= 40 else parts[-2:] if len("/".join(parts[-2:])) <= 40 else parts[-1:])
+
+
 def peripheral(path):
     """Sort key that puts a project's own source before its examples, docs, scripts and tests."""
     file = PurePosixPath(path.casefold())
     return (bool(_PERIPHERAL_DIRS.intersection(file.parts[:-1])
                  or file.stem.startswith(_PERIPHERAL_STEMS)), path)
+
+
+def aside(path):
+    """A folder that is named as something next to the program, such as experiments, benchmarks or an older version.
+
+    It may still hold all the code there is, so this only orders files and never leaves one out.
+    """
+    return any(_ASIDE.search(part.replace("redteam", "red team")) for part in PurePosixPath(path).parent.parts)
 
 
 def is_part(name):
@@ -360,7 +379,7 @@ def select_functions(preparation, *, max_pairs, reserved_questions=()):
         def rank(function):
             excerpt = function.excerpt
             overlap = query & terms(f"{function.name} {excerpt.text}").keys()
-            return (not wrote(excerpt), peripheral(excerpt.source.path)[0], weak_name(function.name), mostly_prints(excerpt), -len(overlap),
+            return (not wrote(excerpt), peripheral(excerpt.source.path)[0], aside(excerpt.source.path), weak_name(function.name), mostly_prints(excerpt), -len(overlap),
                     excerpt.source.path, excerpt.first)
 
         functions = sorted((function for source in project.repository.sources
@@ -371,10 +390,10 @@ def select_functions(preparation, *, max_pairs, reserved_questions=()):
         functions = [function for function in functions if wrote(function.excerpt)] or functions
         # Overloads and cross-repo paths can produce identical question text.
         # Deduplicate before the per-project cap so asked() can bind each pair.
+        # A copied file (backups, one folder for each release) has the same functions again: one question is enough.
         unique = {}
         for function in functions:
-            primary, _ = function.questions()
-            unique.setdefault(primary.casefold(), function)
+            unique.setdefault((function.name.casefold(), function.excerpt.source.path.rpartition("/")[2].casefold()), function)
         ranked.append(list(unique.values())[:FUNCTIONS_PER_PROJECT])
     selected = []
     seen = {" ".join(question.split()).casefold() for question in reserved_questions}

@@ -14,6 +14,7 @@ from .ownership import Ownership, inspect_ownership, is_code
 from .repository import DiffExcerpt, GitReadError, HistoryScan, Snapshot, SourceFile, open_snapshot
 from .retrieval import SourceExcerpt
 from .resume_layout import match_blocks, pdf_links
+from .injection import aimed_part, for_grader
 from .status_probe import StatusProbe, find_status_probe
 
 
@@ -54,24 +55,81 @@ _NON_REQUIREMENT_SECTIONS = {"about", "about us", "about the role", "benefits", 
                              "how to apply", "responsibilities", "what we offer"}
 
 
+_JOB_ITEM = re.compile(r"^(?:[-*•–●○▪◦‣∙■➢➤+]|\(?\d{1,2}[.)])\s+(.+)$")
+_NICE_HEADING = re.compile(r"\b(?:nice|good|great)[- ]to[- ]haves?\b|\bpreferred\b|\bbonus\b|\bdesir(?:ed|able)\b|\boptional\b|\ba plus\b|\bpluses\b", re.I)
+_MUST_HEADING = re.compile(r"\brequire(?:d|ments?)\b|\bqualifications?\b|\bmust[- ]haves?\b|\bessentials?\b|\bwho you are\b|\babout you\b|\byour (?:profile|skills|background)\b"
+                           r"|\b(?:what|skills) (?:you|we)\b.{0,20}\b(?:need|bring|have|looking for|look for|expect)\b|\bskills?(?: (?:and|&) \w+)?$", re.I)
+
+
+def _priority(label):
+    """Whether a heading opens the must-haves, the nice-to-haves or something else."""
+    if label in _NON_REQUIREMENT_SECTIONS or len(label.split()) > 8:
+        return None
+    return _PRIORITIES.get(label) or ("nice" if _NICE_HEADING.search(label) else "must" if _MUST_HEADING.search(label) else None)
+
+
 def requirements(job: str) -> dict[str, str]:
-    """Return concrete requirements from explicitly classified JD sections."""
+    """Return concrete requirements from the lists under headings that ask for something, or from any other list when no heading does."""
+    return _requirements(job) or _plain_requirements(job) or _requirements(job, start="must") or _spoken_requirements(job)
+
+
+_ABOUT_THEM = re.compile(r"^(?:we|our|us|at|as|across|through|join|enjoy|grab|why|great|hiring|all qualified|the opportunity)\b(?!.*\bexperience\b)|^you will be offered\b|\bequal\b.{0,20}\bopportunit"
+                         r"|\b(?:insurance|paid (?:time|parental|leave)|allowance|vacation|diversity|parental leave|inclusive)\b", re.I)
+
+
+_ASKS = re.compile(r"\b(?:must|need(?:s|ed)?|require[sd]?|should (?:know|have|be)|knows?|knowledge of|experience (?:with|in|of)|familiar(?:ity)? with|comfortable (?:with|in)|proficien\w+|skilled in"
+                   r"|able to|can (?:write|build|test|read|design|explain)|looking for|(?:would be|is) an? (?:plus|advantage|bonus)|nice to have|ideally|preferred)\b", re.I)
+_EXTRA = re.compile(r"\b(?:plus|advantage|bonus|nice to have|ideally|preferred|preferably|optional\w*)\b", re.I)
+
+
+def _spoken_requirements(job: str) -> dict[str, str]:
+    """The last resort, for an advert that is only prose: each sentence that asks for something."""
+    text = " ".join(line.strip() for line in job.splitlines() if not line.lstrip().startswith("#"))
+    return {sentence.strip(): "nice" if _EXTRA.search(sentence) else "must" for sentence in re.split(r"(?<=[.!?;])\s+", text)
+            if 2 <= len(sentence.split()) <= 40 and _ASKS.search(sentence) and (not _ABOUT_THEM.search(sentence) or re.match(r"we (?:need|look|are looking|want|require)", sentence, re.I))}
+
+
+def _plain_requirements(job: str) -> dict[str, str]:
+    """The same for an advert without list signs: the lines between a short heading that asks for something and the next short heading."""
+    items, priority, joined = {}, None, []
+    for raw in [*job.splitlines(), ""]:   # a blank line ends a paragraph; without blank lines every line stands alone
+        line = raw.strip()
+        if joined and line and len(joined[-1]) >= 60 and re.match(r"[a-z(]", line) and not re.search(r"[.:;!?]$", joined[-1]):
+            joined[-1] += " " + line   # a sentence that was wrapped
+        elif line:
+            joined.append(line)
+    for line in joined:
+        label = line.lstrip("# ").strip("*_: ").casefold()
+        words = len(label.split())
+        if words <= 8 and (words <= 4 or not re.search(r"[.;,]$", line)) and (found := _priority(label)):
+            priority = found
+        elif words <= 5 and (line.startswith("#") or line.endswith((":", "**")) or _COMPANY.search(label)) or line.startswith("#"):
+            priority = None
+        elif priority is not None and 2 <= words <= 60 and not _ABOUT_THEM.search(line):
+            items.setdefault(line, priority)
+    return items
+
+
+_COMPANY = re.compile(r"\b(?:about (?:us|the (?:role|team|company|job))|benefits?|perks|compensation|salary|pay|apply|responsibilit\w+|offer|you(?:'|’)?ll do|you will do|duties|tasks|the role|day[- ]to[- ]day|process|location|hours)\b", re.I)
+
+
+def _requirements(job: str, start: str | None = None) -> dict[str, str]:
     entries = []
-    priority = None
+    priority = start
     continuation_indent = None
     for raw in job.splitlines():
         line = raw.strip()
         heading = _HEADING.fullmatch(line)
         title = heading.group(2) if heading else line
         label = title.rstrip(":").strip("*_ ").rstrip(":").strip().casefold()
-        bullet = _CLAIM.fullmatch(line)
+        bullet = _JOB_ITEM.fullmatch(line)
         indent = len(raw) - len(raw.lstrip())
-        if not bullet and label in _PRIORITIES:
-            priority = _PRIORITIES[label]
+        if not bullet and (label in _PRIORITIES or (heading or line.endswith((":", "**")) and not indent) and _priority(label)):
+            priority = _priority(label)
             continuation_indent = None
         elif heading or (not bullet and not indent
                          and (label in _NON_REQUIREMENT_SECTIONS or line.endswith(":"))):
-            priority = None
+            priority = None if _COMPANY.search(label) else start
             continuation_indent = None
         elif bullet and priority is not None:
             entries.append((bullet.group(1), priority))
@@ -482,7 +540,7 @@ def _readme_paragraph(source: SourceFile) -> tuple[str, int, int] | None:
         elif block:
             text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", " ".join(part for _, part in block))
             text = re.sub(r"<[^>]*>|[*`]", "", text).strip()
-            if len(text.split()) >= 5:
+            if len(text.split()) >= 5 and not for_grader(text, source.text):
                 return text, block[0][0], block[-1][0]
             block = []
     return None
@@ -504,6 +562,10 @@ def _overview(repository: PreparedRepository) -> tuple[str, list[dict]]:
         parts.append(f'Its README says: "{text}"')
         statements.append({"text": f'The README describes the project: "{text}"', "evidence": [
             {"type": "code", "repo": readme.repo, "path": readme.path, "start_line": first, "end_line": last}]})
+    aimed = next(((number, line) for number, line in enumerate(readme.lines, 1) if for_grader(line, readme.text)), None) if readme else None
+    if aimed:
+        statements.append({"text": f'The README speaks to a grader: "{aimed_part(aimed[1], readme.text)}". It was ignored.', "evidence": [
+            {"type": "code", "repo": readme.repo, "path": readme.path, "start_line": aimed[0], "end_line": aimed[0]}]})
     own = [source for source in repository.sources if is_code(source.path) and source.lines
            and not peripheral(source.path)[0]]
     languages = Counter(LANGUAGES[suffix] for source in own

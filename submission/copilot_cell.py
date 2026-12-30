@@ -94,9 +94,11 @@ class MyCopilot:
 
     def suggest(self):
         suggestion = self._call("suggest")
-        # In AI-only mode the person at the keyboard plays the candidate and must not see the code.
+        # In AI-only mode the person at the keyboard plays the candidate and must not see the code, except a change of
+        # their own that the question is about.
         self._show(lambda: display_replies.suggestion_html(
-            suggestion, self._turn, display_replies.code_behind(suggestion, self._folders) if self._mode == "copilot" else ""))
+            suggestion, self._turn, display_replies.code_behind(suggestion, self._folders) if self._mode == "copilot" else "",
+            display_replies.change_behind(suggestion, self._folders)))
         return suggestion
 
     def asked(self, question):

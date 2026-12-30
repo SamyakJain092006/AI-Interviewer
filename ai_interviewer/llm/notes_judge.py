@@ -13,7 +13,7 @@ from math import isfinite
 from threading import Event, Thread
 from time import monotonic
 
-from ..interviewer import ANSWER_NEEDS, Proposal, Request
+from ..interviewer import ANSWER_NEEDS, Judgement, Proposal, Request
 from ..injection import split_answer
 from .claim import CLAIM_PROMPT_TOKENS, VERDICT_CHOICES, VERDICT_PREFIX
 from .config import LIMITS
@@ -109,7 +109,7 @@ PASSING_ERRORS = ("timeout", "worker_crash", "worker_busy", "backend_error", "ou
 # Marks chosen on the T4 with the tuning answers of the six samples, by rules written down first (doc/, 2026-12-27).
 CLAIM_THRESHOLD = 0.95
 # (least mean probability of yes to support, least probability of no in the first view before asking for a second opinion)
-THRESHOLDS = dict.fromkeys(("how", "case", "example", "what", "change", "why", "adapt", "next"), (0.50, 0.95))
+THRESHOLDS = dict.fromkeys(("how", "case", "example", "what", "change", "why", "adapt", "next"), (0.40, 0.95))
 CONFIRM_THRESHOLD = 0.99   # and the second opinion must say no at least this clearly
 COVERS_THRESHOLD = 0.50    # measured in ai-interviewer-lab v1
 # How the judge looks at an answer. "file": instructions for each kind of question, and the code with its path and signature.
@@ -121,6 +121,18 @@ HEAD_START = 1.5           # seconds: an answer that comes sooner is a script, a
 # Outside this range of the first view the second one is not asked: of 843 stored answers that changed two, both right ones
 # that are now accepted (section 21 of the note).
 SECOND_VIEW_FROM, SECOND_VIEW_BELOW = 0.02, 0.95
+# Score an answer by its statements (llm/statements.py) in place of the second view. Off until it passes the rule in
+# doc/AI_INTERVIEWER_VERSION2_2026-12-28.md, stage 3.
+BY_STATEMENT = False
+# Grade the gist (llm/gist.py) from the "code", the notes ("blind") or "both". With "+first" the score is the mean of the
+# grade and of the first yes or no. None keeps the yes or no above. Off until it passes stage 4 of the same note.
+GIST_INPUT, GIST_MARK = None, 0.5
+# Scoring by model, where it differs. Qwen 3.5 9B with the grade: the mark comes from the 364 new answers and half of the old benchmark
+# (the note above, stage 4 with Qwen). "conflict": least probability of grade D before a second opinion is asked, and how sure that one
+# has to be. Chosen on 688 answers and decided on 406 others: 84% of the wrong answers found, 1 of 290 others called a conflict
+# (doc/AI_INTERVIEWER_VERSION21_2026-12-29.md, issue 9). "proposal_mark": what someone would change is not in the code, and right
+# proposals get lower grades than right descriptions. Chosen on 132 questions, decided on 80 others (issue 7b).
+SCORING = {"qwen3.5-9b": {"gist_input": "both", "gist_mark": 0.68, "proposal_mark": 0.40, "conflict": (0.6, 0.9)}}
 
 
 def shown_code(source) -> str:
@@ -215,17 +227,30 @@ def check_claim(backend, renderer, claim, code, deadline_s=LIMITS["call_seconds"
     return backend.choice_probs(text, VERDICT_PREFIX, VERDICT_CHOICES, deadline_s=deadline_s)
 
 
+# At the end, because it uses the prompt helpers above.
+from . import gist, plans, statements  # noqa: E402
+
+
 class NotesJudge:
     """Propose supported, incomplete, contradicted or unresolved for one answer."""
 
     checks_the_question = True
 
-    def __init__(self, backend, renderer: PromptRenderer, thresholds: dict, views: tuple[str, ...] = VIEWS):
+    def __init__(self, backend, renderer: PromptRenderer, thresholds: dict, views: tuple[str, ...] = VIEWS,
+                 by_statement: bool | None = None, gist_input: str | None = None,
+                 gist_mark: float | None = None, conflict: tuple[float, float] | None = None,
+                 proposal_mark: float | None = None):
         self.backend = backend
         self.renderer = renderer
         self.thresholds = thresholds
-        self.views = views
+        self.by_statement = BY_STATEMENT if by_statement is None else by_statement
+        self.gist_input = GIST_INPUT if gist_input is None else gist_input
+        self.gist_mark = GIST_MARK if gist_mark is None else gist_mark
+        self.conflict = conflict
+        self.proposal_mark = self.gist_mark if proposal_mark is None else proposal_mark
+        self.views = views[:1] if self.by_statement or self.gist_input else views
         self.notes = {}
+        self.decisions = []   # rows for the report: name, raw value, mark, result, where the mark comes from
         self._ahead = None
 
     def prepare(self, purpose: str, question: str, source) -> None:
@@ -236,6 +261,9 @@ class NotesJudge:
         """
         self._settle()
         *first, last = [view(name, purpose, question, source) for name in self.views]
+        if self.by_statement or self.gist_input:   # one set of notes, written before the answer
+            self._notes(*last)
+            return
         for key in first:
             self._notes(*key)
 
@@ -274,6 +302,8 @@ class NotesJudge:
         found = pick_excerpt(self.backend, self.renderer, question, codes)
         best = max(PICK_CHOICES, key=lambda label: found[label])
         position = PICK_CHOICES.index(best)
+        self.decisions.append((f"Code for the question {json.dumps(question[:60], ensure_ascii=False)}", round(found[best], 2), "the most likely of up to 4 excerpts or none",
+                               "None fits" if best == "none" else f"Excerpt {best}", "Model choice among the first 4 of a word search (BM25, k1 1.2, b 0.75)"))
         return position if position < len(codes) else None
 
     def shows_claim(self, claim: str, code: str) -> bool:
@@ -282,17 +312,91 @@ class NotesJudge:
             return False
         self._settle()
         try:
-            return check_claim(self.backend, self.renderer, claim, code)["yes"] >= CLAIM_THRESHOLD
+            sure = check_claim(self.backend, self.renderer, claim, code)["yes"]
+            self.decisions.append((f"Résumé claim {json.dumps(claim[:60], ensure_ascii=False)}", round(sure, 2), CLAIM_THRESHOLD,
+                                   "The code shows it" if sure >= CLAIM_THRESHOLD else "Left for the interview", "Chosen on answers about the six samples, doc/, 27 December 2026"))
+            return sure >= CLAIM_THRESHOLD
         except Exception:
             return False
+
+    def _surely_wrong(self, request, question, code, answer, left):
+        """A second opinion without the notes, before an answer is called wrong."""
+        first, mark = self._conflict_marks(request.purpose)
+        sure = confirm_wrong(self.backend, self.renderer, question, code, answer, left())["no"]
+        self.decisions.append((f"Turn {request.turn} second opinion that the answer is wrong", round(sure, 4), mark,
+                               "Conflict" if sure >= mark else "No conflict is claimed",
+                               f"Asked when the first check is at least {first} sure of a wrong answer. Chosen on stored answers with known labels, doc/"))
+        return sure >= mark
+
+    def _mark(self, purpose):
+        return self.proposal_mark if purpose in ("adapt", "next") else self.gist_mark
+
+    def _conflict_marks(self, purpose):
+        return self.conflict or (self.thresholds[purpose][1], CONFIRM_THRESHOLD)
+
+    def _by_gist(self, request, answer, scores, left):
+        """The relation from one grade for the gist, and the completeness check."""
+        _, question, code = seen = view(self.views[0], request.purpose, request.question, request.source)
+        notes = self._notes(*seen, deadline_s=left())
+        given, _, first = self.gist_input.partition("+")
+        if not notes and given != "code":
+            return "unresolved"
+        found = gist.grades(self.backend, self.renderer, question, "(not shown)" if given == "blind" else code,
+                            "" if given == "code" else notes, answer, left())
+        scores["correct"] = gist.score(found)
+        if first:
+            yes = check_answer(self.backend, self.renderer, *seen, notes, answer, left())["yes"]
+            scores["correct"] = (scores["correct"] + yes) / 2
+        scores["complete"] = covers_question(self.backend, self.renderer, request.purpose, request.question, answer, left())["yes"]
+        if scores["correct"] >= self._mark(request.purpose):
+            return "supported" if scores["complete"] >= COVERS_THRESHOLD else "incomplete"
+        # What someone would change is not in the code, so the code cannot speak against it.
+        if request.purpose not in ("adapt", "next") and found["D"] >= self._conflict_marks(request.purpose)[0]:
+            if self._surely_wrong(request, question, code, answer, left):
+                return "contradicted"
+        return "unresolved"
+
+    def _by_statement(self, request, answer, found, scores, parts, left):
+        """The relation from the mean of the whole-answer check and the share of statements that the code confirms."""
+        _, question, code = view(self.views[0], request.purpose, request.question, request.source)
+        scores["complete"] = covers_question(self.backend, self.renderer, request.purpose, request.question, answer, left())["yes"]
+        for text in statements.split(self.backend, self.renderer, question, answer, left()):
+            if left() < 2:   # what was checked so far has to do
+                break
+            parts.append((text, statements.check(self.backend, self.renderer, question, code, text, left())))
+        confirmed = statements.share(parts)
+        if confirmed is not None:
+            scores["correct"] = (found["yes"] + confirmed) / 2
+        support, against = self.thresholds[request.purpose]
+        if scores["correct"] >= support:
+            return "supported" if scores["complete"] >= COVERS_THRESHOLD else "incomplete"
+        nothing_fits = confirmed is not None and all(value is None or value < 0.2 for _, value in parts)
+        if found["no"] >= against and nothing_fits:
+            if self._surely_wrong(request, question, code, answer, left):
+                return "contradicted"
+        return "unresolved"
 
     def propose(self, request: Request) -> Proposal:
         started = monotonic()
 
-        def proposal(relation):
+        scores, parts, later = {}, [], ""
+
+        def proposal(relation, only=False):
             answer = request.answer
             first = len(answer) - len(answer.lstrip())
-            return Proposal(request.turn, request.criterion, relation, request.source, (first, len(answer.rstrip())))
+            judgement = Judgement(scores["correct"], scores.get("complete"), self._mark(request.purpose) if self.gist_input else self.thresholds[request.purpose][0], COVERS_THRESHOLD,
+                                  self._notes(*view(self.views[0], request.purpose, request.question, request.source)),
+                                  tuple(statements.explained(parts))) if scores else None
+            return Proposal(request.turn, request.criterion, relation, request.source, (first, len(answer.rstrip())), judgement, plan_found(only))
+
+        def plan_found(only):
+            """What the model says about the plans in the answer. A failed call leaves the plan without a verdict."""
+            if not later:
+                return None
+            try:
+                return plans.check(self.backend, self.renderer, request.question, shown_code(request.source), later, left, only)
+            except Exception:
+                return plans.Plan(later[:300], only=only)
 
         def left():
             return LIMITS["call_seconds"] - (monotonic() - started)
@@ -306,23 +410,39 @@ class NotesJudge:
         if not shown_code(request.source) or not answer:
             return proposal("unresolved")
         self._settle(left())
+        if request.purpose not in ("adapt", "next"):   # those ask for a change
+            try:
+                answer, later = plans.separate(self.backend, self.renderer, request.question, answer, left)
+            except Exception:   # the answer is then judged as a whole
+                pass
+            if later and len(answer.split()) < plans.LEAST_WORDS:
+                return proposal("unresolved", only=True)
         try:
+            if self.gist_input:
+                return proposal(self._by_gist(request, answer, scores, left))
             found = check(self.views[0])
             if found is None:
                 return proposal("unresolved")
+            scores["correct"] = found["yes"]
+            if self.by_statement:
+                return proposal(self._by_statement(request, answer, found, scores, parts, left))
             support, against = self.thresholds[request.purpose]
             others = self.views[1:]
             if found["yes"] >= (SECOND_VIEW_FROM if others else support):
                 complete = covers_question(self.backend, self.renderer, request.purpose, request.question, answer, left())
+                scores["complete"] = complete["yes"]
                 if complete["yes"] < COVERS_THRESHOLD:   # it earns nothing whatever another view says
                     return proposal("incomplete" if found["yes"] >= support else "unresolved")
                 asked = others if found["yes"] < SECOND_VIEW_BELOW else ()
-                seen = [found, *(check(name) or {"yes": 0.0} for name in asked)]
-                if sum(each["yes"] for each in seen) / len(seen) >= support:
+                # A view whose notes could not be written says nothing. Counting it as a "no" lost 7 of 390 right answers in
+                # the run of 28 December and kept out no wrong one.
+                seen = [found, *filter(None, map(check, asked))]
+                scores["correct"] = sum(each["yes"] for each in seen) / len(seen)
+                if scores["correct"] >= support:
                     return proposal("supported")
             if found["no"] >= against:
                 _, question, code = view("excerpt", request.purpose, request.question, request.source)   # as it was measured
-                if confirm_wrong(self.backend, self.renderer, question, code, answer, left())["no"] >= CONFIRM_THRESHOLD:
+                if self._surely_wrong(request, question, code, answer, left):
                     return proposal("contradicted")
             return proposal("unresolved")
         except Exception:   # a failed model call must never stop an interview or count against a candidate
