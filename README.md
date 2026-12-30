@@ -2,11 +2,13 @@
 
 An offline system that reads a candidate's resume projects and Git history, plans an interview, judges each answer against the code, and writes a report with evidence. It works beside a human interviewer (copilot mode) or alone (AI-only mode), and ranks candidates interviewed for the same job. Built for the IICPC AI Hackathon on the official text harness.
 
+**Submission notebook:** https://www.kaggle.com/code/samyakjain092006/ai-interviewer-final (Kaggle, one T4 GPU, Internet Off)
+
 ## How it works
 
 1. **Prepare.** Match resume projects to repositories, read the code, tests, README, history and build results, check the resume claims, and plan questions across ownership, understanding, design reasoning and job fit.
 2. **Ask.** One question at a time. A good answer leads to a harder one (how, then why, then how it would adapt). A vague answer leads deeper into the same code. No answer leads to an easier question. AI-only mode stops when every area is settled.
-3. **Judge.** When a question is asked, a local model writes short notes from the code. The answer is then compared with the notes and the code. The interviewer's own questions are matched to code in the same way.
+3. **Judge.** When a question is asked, a local model writes short notes from the code. The answer is then compared with the notes and the code. An answer about a change that is not in the code yet is graded with the code alone. The interviewer's own questions are matched to code and judged in the same way.
 4. **Report.** A verdict, a level per area and per job requirement, and the conversation moment and code behind each. When the evidence is thin the verdict is Inconclusive.
 
 The model is Qwen 3.5 9B (4-bit, llama.cpp) on one T4 GPU. If it cannot load, the interview still runs, judges almost nothing, and says so in the brief and the report.
