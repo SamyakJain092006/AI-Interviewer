@@ -16,6 +16,7 @@ This notebook interviews you about your own projects: {repos}.
 - The next question depends on your answer: harder after a confirmed answer, easier when you do not know.
 
 **During the interview**
+- Every question ends with "What I am looking for": how much to cover, and what you can leave out. Answer that part too, in your own words.
 - A question about a commit shows the change, so you do not have to remember it.
 - An answer of two to four sentences is enough. Say what happens and what comes out of it.
 - An answer about a whole project is compared with its README, its main files and the place where the program starts.

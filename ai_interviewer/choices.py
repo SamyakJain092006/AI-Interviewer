@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 import re
 
+from . import guide
 from .general_questions import aside, function_pool, is_part, mostly_prints, peripheral, short_path, weak_name
 from .retrieval import SourceExcerpt
 
@@ -76,6 +77,9 @@ class Technique:
                f"Your résumé mentions \"{self.name}\" for {project}. What problem does it solve there, and what would you lose with a simpler solution?",
                f"Suppose I say that {project} does not need \"{self.name}\" from your résumé. What would you answer, and what would change without it?")[place % 3]
         return ask, f"In {short_path(self.excerpt.source.path)}, what does {self.function} do with {self.name}, step by step?"
+
+    def wants(self):
+        return guide.TECHNIQUE, guide.uses(self.function, self.name)
 
 
 def _spelling(name, version=""):

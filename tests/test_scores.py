@@ -44,7 +44,7 @@ class ScoreTests(unittest.TestCase):
         self.assertIn("Explained", text)
         self.assertIn("Score: 45 of 100 for correctness (40 or more confirms the answer), 90 of 100 for completeness", text)
         self.assertIn("The model's reading of the code, to compare with the lines themselves", text)
-        self.assertIn("What it shows: level 2 of 4, the candidate explains how this part works. Next, level 3 needs", text)
+        self.assertIn("What it shows: level 2 of 4, the candidate explains how this part works. This question asks for no more than that. Level 3", text)
         self.assertIn("So far: ownership not shown yet, understanding level 2", text)
         self.assertEqual(session.report()["skills"]["understanding"]["level"], 2)
 

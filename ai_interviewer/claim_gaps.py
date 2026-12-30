@@ -17,6 +17,7 @@ import json
 from pathlib import PurePosixPath
 import re
 
+from . import guide
 from .ownership import MAJORITY, _MATERIAL, _identity_key, _plain_name, compare_names, contact
 from .preparation import ResumeClaim, build_error, outside_project
 from .repository import GitReadError
@@ -100,6 +101,9 @@ class ClaimGap:
                 "figure": f"nothing supplied shows the figure \"{topics}\"", "language": f"the résumé lists {topics}, the code is {self.raw}",
                 "missing": f"{place} uses {topics}, which is not committed", "told": f"only {place} gives the figure \"{topics}\"",
                 "build": "the build failed", "time": f"the history does not show {topics}"}[self.kind]
+
+    def wants(self):
+        return guide.gap(self.kind, 0), guide.gap(self.kind, 1)
 
     def questions(self, project):
         topics = _join(self.topics)

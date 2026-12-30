@@ -35,7 +35,7 @@ def interview(server, harness_run, candidate, bank, persona, out, job=None):
 
     def typed(prompt=""):
         if prompt.startswith("Candidate's answer"):
-            question = " ".join(system.question.split())
+            question = " ".join(system.question.split()).partition(" What I am looking for: ")[0]
             row = answers.get(question)
             if row is None and question.startswith("Your résumé") or " names " in question or question.startswith(("Which part of ", "How did your team ")):
                 asked.append((question, None))

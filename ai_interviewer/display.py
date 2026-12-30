@@ -8,6 +8,8 @@ or an answer, so all of it is escaped. Colours are half transparent and work on 
 from html import escape
 import re
 
+from ai_interviewer.guide import LEAD
+
 _GREEN, _RED, _AMBER, _BLUE, _GREY = "46,160,67", "218,54,51", "210,140,20", "56,120,220", "130,130,130"
 _VERDICTS = {
     "Author": (_GREEN, "The history and the answers both show that the candidate built the listed projects."),
@@ -179,8 +181,10 @@ def suggestion_html(suggestion, number, code="", change=""):
     if not suggestion.get("question"):
         return _card("The interview is complete", f"<div>{_text(suggestion.get('reason'))}</div>", _GREY)
     area = _AREAS.get(suggestion.get("area"), ("", ""))
-    content = (f'<div style="font-size:16.5px;margin:4px 0 10px">{_text(suggestion["question"])}</div>'
-               f'<div>{_chip(area[0], _BLUE) if area[0] else ""} &nbsp;{_light(_text(suggestion.get("project")))}</div>'
+    question, _, wants = str(suggestion["question"]).partition(LEAD)
+    content = (f'<div style="font-size:16.5px;margin:4px 0 10px">{_text(question)}</div>'
+               + (f'<div style="margin:0 0 10px"><b>{LEAD.strip()}</b> {_text(wants)}</div>' if wants else "")
+               + f'<div>{_chip(area[0], _BLUE) if area[0] else ""} &nbsp;{_light(_text(suggestion.get("project")))}</div>'
                f'<div style="margin-top:8px"><b>Why now:</b> {_text(suggestion.get("reason"))}</div>')
     if change:
         content += _fold("The change this question is about (the candidate may look at it)",

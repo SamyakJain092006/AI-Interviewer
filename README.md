@@ -7,7 +7,7 @@ An offline system that reads a candidate's resume projects and Git history, plan
 ## How it works
 
 1. **Prepare.** Match resume projects to repositories, read the code, tests, README, history and build results, check the resume claims, and plan questions across ownership, understanding, design reasoning and job fit.
-2. **Ask.** One question at a time. A good answer leads to a harder one (how, then why, then how it would adapt). A vague answer leads deeper into the same code. No answer leads to an easier question. AI-only mode stops when every area is settled.
+2. **Ask.** One question at a time. Each one ends with what it is looking for: how much to cover and what is not needed. A good answer leads to a harder one (how, then why, then how it would adapt). A vague answer leads deeper into the same code. No answer leads to an easier question. AI-only mode stops when every area is settled.
 3. **Judge.** When a question is asked, a local model writes short notes from the code. The answer is then compared with the notes and the code. An answer about a change that is not in the code yet is graded with the code alone. The interviewer's own questions are matched to code and judged in the same way.
 4. **Report.** A verdict, a level per area and per job requirement, and the conversation moment and code behind each. When the evidence is thin the verdict is Inconclusive.
 

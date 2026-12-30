@@ -3,6 +3,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
+from ai_interviewer import guide
 from ai_interviewer.general_questions import function_pool
 from ai_interviewer.interviewer import (
     DUPLICATE_QUESTION, REFUND_PATH, STATUS_QUESTION, Interviewer, Request, RuleWorker,
@@ -180,7 +181,7 @@ class GeneralQuestionTests(unittest.TestCase):
                 self.assertEqual(suggestion["evidence"][0]["end_line"], 6)
                 session.asked(suggestion["question"])
                 self.assertEqual(session.sources[session.pending[1]].text, body)
-                self.assertTrue(session.record("It does some work there.")["follow_up"].endswith(f"when {condition}?"))
+                self.assertTrue(session.record("It does some work there.")["follow_up"].partition(guide.LEAD)[0].endswith(f"when {condition}?"))
 
     def test_model_support_waits_for_same_function_follow_up(self):
         backend = Scripted({"scaled": "yes", "rounded": "yes"})
@@ -190,15 +191,15 @@ class GeneralQuestionTests(unittest.TestCase):
         session = self.start(project("tool", {"src/main.py": FUNCTION}), session=model)
         primary = "In src/main.py, what does normalize do, and how does it do it?"
         follow_up = "In src/main.py, what happens in normalize when value < 0?"
-        self.assertEqual(session.suggest()["question"], primary)
+        self.assertEqual(session.suggest()["question"], primary + guide.LEAD + guide.function("normalize"))
         session.asked("  " + primary.upper() + "  ")
         feedback = session.record("The scaled value is twice the absolute value.")
-        self.assertEqual(feedback["follow_up"], follow_up)
+        self.assertEqual(feedback["follow_up"], follow_up + guide.LEAD + guide.case("normalize"))
         self.assertIn("Explained normalize consistently", feedback["assessment"])
         self.assertEqual(session.notes()["verified"], [])
         self.assertIsNone(session.report()["skills"]["understanding"]["level"])
 
-        self.assertEqual(session.suggest()["question"], follow_up)
+        self.assertEqual(session.suggest()["question"], feedback["follow_up"])
         session.asked(follow_up)
         feedback = session.record("The value is negated before it is scaled.")
         self.assertIsNone(feedback["follow_up"])

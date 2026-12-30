@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 import re
 
+from . import guide
 from .general_questions import MIN_BODY_LINES, aside, enclosing_function, function_pool, is_part, mostly_prints, peripheral, short_path, weak_name
 from .ownership import is_code
 from .retrieval import SourceExcerpt, terms
@@ -244,11 +245,18 @@ _ADAPTATIONS = (
 _ANY_ADAPTATION = "users had to be able to change these rules without editing the code"
 
 
+def _situation(excerpt):
+    text = "\n".join(line for line in excerpt.text.split("\n") if not line.lstrip().startswith(("#", "//", "*")))
+    return next((words for pattern, words in _ADAPTATIONS if re.search(pattern, text, re.I | re.S)), _ANY_ADAPTATION)
+
+
+def adaptation_wants(name, excerpt):
+    return guide.adapt(name), guide.adapt_next(name, _situation(excerpt))
+
+
 def adaptation_questions(name, excerpt):
     """Ask how the code would change under a new constraint. Level 4 of the skill scale."""
-    text = "\n".join(line for line in excerpt.text.split("\n") if not line.lstrip().startswith(("#", "//", "*")))
-    situation = next((words for pattern, words in _ADAPTATIONS if re.search(pattern, text, re.I | re.S)), _ANY_ADAPTATION)
-    path = short_path(excerpt.source.path)
+    situation, path = _situation(excerpt), short_path(excerpt.source.path)
     return (f"Suppose {situation}. In {path}, would {name} still cope as it is written? What would you change, and why?",
             f"For {name} in {path}, which part would you change first for that, and what would its callers notice?")
 
@@ -270,6 +278,9 @@ class DesignChoice:
                 "early return": f"\"{self.found}\""}.get(self.construct, article + self.construct)
         return (f"{place} {ask.format(name=self.name, found=self.found, construct=self.construct)}",
                 f"{place} what would go wrong in {self.name} without {used}?")
+
+    def wants(self):
+        return guide.choice(self.name), guide.without(self.name)
 
     def statement(self):
         """The decision in one sentence, for the brief."""

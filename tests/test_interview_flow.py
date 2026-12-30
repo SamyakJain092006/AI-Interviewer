@@ -115,7 +115,7 @@ class FlowTests(unittest.TestCase):
         self.start()
         question = self.session.suggest()["question"]
         self.session.asked(question)
-        self.assertEqual(self.judge.prepared, [("how", question)])
+        self.assertEqual(self.judge.prepared, [("how", question.partition(" What I am looking for: ")[0])])   # its marks were chosen without the second part
 
     def test_plain_name_ignores_pronouns_titles_and_degrees(self):
         for text in ("Priya Sharma (she/her)", "Ms. Priya Sharma", "Priya Sharma, B.Tech", "Priya Sharma she/her"):

@@ -12,6 +12,8 @@ After each question the answer box takes about 5 seconds to appear, because the 
 
 {rates} "Not confirmed" is not a mark against the candidate.
 
+New on 31 December: every question ends with "What I am looking for", which says how much the answer should cover and what is not needed. Please say if a question still expects more than it says.
+
 Also new: links hidden behind the word "GitHub" in a résumé are found, a project without code gets questions about the résumé, and in copilot mode each question can show the code behind it.
 
 Worth trying:

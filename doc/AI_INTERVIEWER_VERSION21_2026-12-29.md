@@ -223,3 +223,40 @@ Adapter manifest 3d066ef1, T4, the submission notebook with a test in place of i
 Simulated candidates: right answers give "Author" for g1, g2 and g4; g3, g5 and g6 stay "Inconclusive" as with version 2.1. Wrong answers never give "Author". Two wrong answers about commits are still confirmed (92 and 73 points), the same two as before.
 The 688 opened answers, version 2.1 against 2.2: right 86.0% and 88.4%, one wrong detail 51.7% and 54.1%, partly right 0.6% in both, wrong 2.3% and 2.9% (one answer more); 124 of 172 wrong and 1 of 172 right answers are called a conflict in both.
 37 answers that three testers typed in practice sessions: 36 get the same scores. About half of the right ones are confirmed. This gap to written test answers is the largest known weakness, and version 2.2 does not close it.
+
+# Version 2.3: questions that say what they are looking for (rules written 31 December, 00:40, before the code)
+Two testers read the questions as narrower than the grading. A question that quotes one or two lines of a commit is compared with the whole change, one that names a function is compared with the whole function, and an overview of the project was followed by "Next, level 3 needs the reason for a design choice", which reads as if the reason had been missing. (That question never graded reasons. The sentence was about the next question.)
+
+**Change.** Every question gets a second part, "What I am looking for: ...": how much of the code the answer should cover, what is not needed, and what the question is meant to show. One wording is corrected: "what does X return or change, and why?" is graded on the behaviour, so it no longer says "and why". The feedback says that a higher level comes from another question.
+**Alternatives.** (a) Leave the questions and only explain the grading afterwards: too late for the answer. (b) Let the judge read the longer question as well: every mark in this document was chosen with the short ones, and there is no time to choose them again. So the judge reads the question without the second part.
+
+It goes in only if:
+1. over all stored candidates, in both modes, the judge gets the same request as with version 2.2 for every question (same key, kind, question and code), except for the one corrected wording;
+2. every suggested question and every follow-up has the second part, on one line, with no file path, line number or value that the question itself does not name;
+3. a question that the interviewer changes is still tied to the same code, whether the second part is kept, removed or rewritten, and a rewritten second part reaches the judge;
+4. all unit tests, the integration runs and the 41 hostile cases pass, and the six samples give valid replies in both modes, twice identical;
+5. for the corrected wording, on stored answers about functions, right answers are confirmed at most 3 points less often than with the old one and wrong ones at most 1 point more often (T4);
+6. the end-to-end run on the T4 keeps every limit.
+7. an answer that only repeats the second part of the question is never confirmed (T4).
+
+Note to rule 5, before the run: only 17 stored answers belong to that question. So both wordings are put to all stored answers about whole functions as well, each answer once with each wording.
+Not measured here: whether people answer better. Only the testers can show that.
+
+**Result of rule 5 (31 December, 01:09, T4): not met, the corrected wording is out.** 27 functions, each stored answer with both wordings:
+
+| Confirmed | right | one wrong detail | partly right | wrong |
+|---|---:|---:|---:|---:|
+| "and why?" (version 2.2) | 27 of 27 | 18 of 27 | 0 of 27 | 1 of 27 |
+| "and what does that depend on?" | 26 of 27 | 15 of 27 | 0 of 27 | 0 of 27 |
+
+One right answer less is 3.7 points, and 3 were allowed. The set is small and the difference can be chance, but the rule was written first. The question keeps its old words, and the second part says what "why" means there. So the judge reads exactly what it read in version 2.2, without an exception.
+
+**Result of rule 7: met as written, and still not good enough.** None of 224 answers that only repeat the second part (word for word, or turned into "I say ...") is confirmed. But 10 of them would count as "right but incomplete" and earn level 1 for nothing.
+Repair, without the model (rule written 01:20, before the code): an answer that adds almost no word of its own to the question and its second part is not judged. It stays only if all 224 of these answers are caught, and none of the stored written answers and none of the answers that testers typed.
+First try: 224 of 224 caught, but also 1 of 6,041 stored answers, one that used the words of the question itself. Second try: the answer must also hand back at least five words that only the second part has. Result: 224 of 224, and 0 of 6,041. **It stays.**
+
+## End to end with version 2.3 (31 December, 02:25): every rule but rule 5 is met, and what failed rule 5 is out
+Adapter manifest 44955405, T4, the submission notebook with a test in place of its last cell. 24 of 24 harness runs exit 0 and valid, the repeated interview identical, the one known warning (a candidate without code for ten questions). 41 of 41 hostile cases with the model. Preparation at most 32.8 s, slowest reply 6.5 s in the harness runs, RAM 3.1 GB, VRAM 5.8 GB.
+Simulated candidates: "Author" for g1, g2 and g4 with right answers, never with wrong ones, as with version 2.2. The 688 opened answers: the same result and the same scores for all 688.
+Without the model: 411 unit tests, integration 7 of 7, hostile 41 of 41, six samples in both modes valid and twice identical.
+Not known yet: whether people answer the new questions better.

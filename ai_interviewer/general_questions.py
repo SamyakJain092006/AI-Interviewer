@@ -8,6 +8,7 @@ from itertools import zip_longest
 from pathlib import PurePosixPath
 import re
 
+from . import guide
 from .retrieval import SourceExcerpt, terms
 
 
@@ -109,6 +110,10 @@ class Function:
         else:
             follow = f"In {path}, what does {self.name} return or change, and why?"
         return primary, follow
+
+    def wants(self):
+        """What the question and its follow-up are looking for."""
+        return guide.function(self.name), guide.case(self.name) if self.condition else guide.result(self.name, why=True)
 
 
 def short_path(path):

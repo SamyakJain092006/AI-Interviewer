@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 import re
 
+from . import guide
 from .injection import for_grader
 from .general_questions import MAX_BODY_LINES, aside, function_pool, is_part, mostly_prints, peripheral, weak_name
 from .retrieval import SourceExcerpt
@@ -38,6 +39,7 @@ class Flow(SourceExcerpt):
     readme: SourceExcerpt | None = None   # the part of the README that the judge reads too
     asks: str = ""         # another question than the way from start to end (angles.py)
     reason: str = ""
+    wants: str = ""        # what the question is looking for (guide.py)
 
 
 def _header(function):
@@ -270,6 +272,10 @@ _ACTION = (
     "Follow one {start} call through {name}. Which parts of the project does it go through, and what comes out?",
     "Explain {start} in {name} to a new teammate: what comes in, which steps follow, and what is the result?",
 )
+
+
+def flow_wants(flow):
+    return flow.wants or (guide.WHOLE if flow.whole else guide.path_through(flow.start))
 
 
 def flow_question(name, flow, place):

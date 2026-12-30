@@ -11,6 +11,7 @@ from time import monotonic
 import unicodedata
 from urllib.parse import unquote, urlsplit
 
+from . import guide
 from .general_questions import FUNCTION_SUFFIXES, aside, peripheral, short_path
 from .repository import GitReadError
 from .resume_layout import contact_lines, link_key
@@ -179,6 +180,10 @@ class CommitHunk:
             return (f"{dated} you added code to {where}. What does it do, and what was missing without it?",
                     f"{dated} you added code to {where}. Which problem did you want to solve there, and how does the new code solve it?")[place % 2] + shown, follow
         return f"{dated} you removed code from {where}. What did it do, and why was it no longer needed?{shown}", follow
+
+    def wants(self):
+        replaced, added = (re.search(rf"(?m)^{sign}.*\w", self.text) for sign in ("-", r"\+"))
+        return guide.change(bool(replaced), not added, bool(self.shown())), guide.CHANGE_EXAMPLE
 
     def evidence(self):
         return {"type": "commit", "repo": self.repo, "commit": self.commit}
