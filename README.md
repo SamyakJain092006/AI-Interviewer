@@ -13,11 +13,16 @@ An offline system that reads a candidate's resume projects and Git history, plan
 
 The model is Qwen 3.5 9B (4-bit, llama.cpp) on one T4 GPU. If it cannot load, the interview still runs, judges almost nothing, and says so in the brief and the report.
 
+## Bonus: from a job description to verified candidates
+
+`bonus/` reads a job description, refuses it with a reason when it is too vague, searches public GitHub profiles that are marked as available for hire, and checks which requirements the account's own lines show. It contacts nobody. It runs apart from the interviews, in its own notebook with Internet On: https://www.kaggle.com/code/samyakjain092006/ai-interviewer-bonus. Design, terms and all test results, also the missed limits: [doc/BONUS.md](doc/BONUS.md).
+
 ## Layout
 
 | Path | Content |
 |---|---|
 | `ai_interviewer/` | The seven harness methods, repository reading and the judge |
+| `bonus/` | The optional bonus feature, see above |
 | `submission/` | Builds the Kaggle notebook, the hands-on notebook and the verification notebook |
 | `tests/` | Unit tests, and the unseen-repository, hostile-input, realistic-answer and fairness tests |
 | `vendor/` | The official starter kit and problem statement |

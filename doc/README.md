@@ -3,6 +3,7 @@
 | Document | Content |
 |---|---|
 | [Requirement check](AI_INTERVIEWER_REQUIREMENT_CHECK.md) | Every requirement of the problem statement, its state and the evidence |
+| [Bonus feature](BONUS.md), [its research](AI_INTERVIEWER_BONUS_RESEARCH_2026-12-28.md) | From a job description to verified candidates: design, terms, tests |
 | [Latency report](LATENCY_REPORT.md) | Time and memory on Kaggle's T4 |
 | [Research inventory](AI_INTERVIEWER_RESEARCH_INVENTORY.md) | Every benchmark, study and dataset with its result |
 | [Versions 2.1 to 2.4](AI_INTERVIEWER_VERSION21_2026-12-29.md), [version 2](AI_INTERVIEWER_VERSION2_2026-12-28.md) | The current judge: each rule written before its test, and the result, also of failed changes |

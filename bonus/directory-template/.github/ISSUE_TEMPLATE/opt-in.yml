@@ -1,0 +1,42 @@
+name: Opt in to the AI Interviewer demo
+description: Volunteer public code evidence for this demo.
+title: "[Opt-in] Public code sample"
+labels: ["opt-in"]
+body:
+  - type: dropdown
+    id: purpose
+    attributes:
+      label: Purpose
+      options:
+        - Public code evidence for the AI Interviewer demo
+    validations:
+      required: true
+  - type: input
+    id: valid-until
+    attributes:
+      label: Valid until
+      description: UTC date in YYYY-MM-DD format, inclusive. Count the day you post as day one of the 90-day maximum.
+    validations:
+      required: true
+  - type: textarea
+    id: repositories
+    attributes:
+      label: Public repositories
+      description: Enter one to three OWNER/REPO names, one per line. Include each repository only once.
+      placeholder: OWNER/REPO
+    validations:
+      required: true
+  - type: textarea
+    id: skills
+    attributes:
+      label: Skills
+      description: Describe your skills in your own words in at most 500 characters. Leave out contact details.
+    validations:
+      required: true
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Account ownership and consent
+      options:
+        - label: I am the owner of this account and I agree
+          required: true

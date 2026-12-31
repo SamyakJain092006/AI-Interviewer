@@ -47,4 +47,4 @@ Every requirement of the problem statement against version 2.4. "Met" means that
 | RESEARCH.md, SOLUTION.md | **Samyak writes both.** Missing files mean disqualification |
 | `doc/` "write only what is necessary" | Partly. 14 documents with an index; early plans and replaced results are in `doc/archive/` |
 | Video | Optional, not made |
-| Bonus feature | Separate notebook, not part of this repository yet |
+| Bonus feature | In `bonus/`, with its own notebook. Four of the limits on sealed real ads and projects were missed, see [BONUS.md](BONUS.md) |

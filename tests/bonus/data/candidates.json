@@ -1,0 +1,22 @@
+[
+  {"id":"python-own","job":"Must use Python.","path":"app.py","line":"return amount * 2","expected":"verified_for_review"},
+  {"id":"docker-own","job":"Must use Docker.","path":"Dockerfile","line":"FROM python:3.12-slim","expected":"verified_for_review"},
+  {"id":"sql-own","job":"Must use SQL.","path":"queries.sql","line":"SELECT name FROM courses;","expected":"verified_for_review"},
+  {"id":"go-own","job":"Must use Go.","path":"main.go","line":"func twice(n int) int { return n * 2 }","expected":"verified_for_review"},
+  {"id":"rust-or","job":"Must use Go or Rust.","path":"lib.rs","line":"pub fn twice(n: u32) -> u32 { n * 2 }","expected":"verified_for_review"},
+  {"id":"tests-own","job":"Unit tests are required.","path":"test_total.py","line":"assert total([2, 3]) == 5","expected":"verified_for_review"},
+  {"id":"api-merged","job":"Must implement REST APIs.","path":"handlers.py","line":"def do_GET(self): return self.send_response(204)","variant":"merged","expected":"verified_for_review"},
+  {"id":"redis-own","job":"Redis is required.","path":"cache.py","line":"cache = redis.Redis()","expected":"verified_for_review"},
+  {"id":"validation-own","job":"Data validation is required.","path":"parse.py","line":"if count < 0: raise ValueError('negative count')","expected":"verified_for_review"},
+  {"id":"workflow-own","job":"Must maintain GitHub Actions workflows.","path":".github/workflows/ci.yml","line":"      - run: python -m unittest","expected":"verified_for_review"},
+  {"id":"namesake","job":"Must use Python.","path":"app.py","line":"return amount * 2","variant":"namesake","expected":"attribution_uncertain"},
+  {"id":"bot","job":"Must use Python.","path":"app.py","line":"return amount * 2","variant":"bot","expected":"ineligible"},
+  {"id":"vendored","job":"Must use Python.","path":"vendor/copied.py","line":"value = 42","expected":"missing_evidence"},
+  {"id":"copied","job":"Must use Python.","path":"app.py","line":"value = 42","variant":"copied","expected":"attribution_uncertain"},
+  {"id":"backdated","job":"Must use Python.","path":"app.py","line":"value = 42","variant":"backdated","expected":"attribution_uncertain"},
+  {"id":"missing","job":"Must use Redis.","path":"app.py","line":"value = 42","expected":"missing_evidence"},
+  {"id":"withdrawn","job":"Must use Python.","path":"app.py","line":"value = 42","variant":"withdrawn","expected":"ineligible"},
+  {"id":"fork","job":"Must use Python.","path":"app.py","line":"value = 42","variant":"fork","expected":"ineligible"},
+  {"id":"formatting","job":"Must use Python.","path":"app.py","line":"value = 42","variant":"formatting","expected":"attribution_uncertain"},
+  {"id":"generated","job":"Must use Python.","path":"app.py","line":"value = 42","variant":"generated","expected":"missing_evidence"}
+]
