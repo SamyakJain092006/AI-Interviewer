@@ -250,8 +250,8 @@ def _situation(excerpt):
     return next((words for pattern, words in _ADAPTATIONS if re.search(pattern, text, re.I | re.S)), _ANY_ADAPTATION)
 
 
-def adaptation_wants(name, excerpt):
-    return guide.adapt(name), guide.adapt_next(name, _situation(excerpt))
+def adaptation_spoken(name, excerpt):
+    return guide.adapt(_situation(excerpt), short_path(excerpt.source.path), name), adaptation_questions(name, excerpt)[1]
 
 
 def adaptation_questions(name, excerpt):
@@ -269,18 +269,23 @@ class DesignChoice:
     excerpt: SourceExcerpt
     found: str = ""     # the matched code, one line
 
-    def questions(self):
+    def _wording(self):
+        """(the place, the short question, what the follow-up takes away)"""
         place = f"In {short_path(self.excerpt.source.path)},"
         article = "the " if self.construct in {"dict", "dictionary", "hash map", "map", "set", "ArrayList", "LinkedList",
                                                "vector", "deque", "with open", "JOIN"} else ""
         ask = _CHOICE_QUESTIONS.get(self.construct, "why does {name} use {construct} rather than an alternative?")
         used = {"explicit error": "that error", "exception handling": "the error handling",
                 "early return": f"\"{self.found}\""}.get(self.construct, article + self.construct)
-        return (f"{place} {ask.format(name=self.name, found=self.found, construct=self.construct)}",
-                f"{place} what would go wrong in {self.name} without {used}?")
+        return place, ask.format(name=self.name, found=self.found, construct=self.construct), used
 
-    def wants(self):
-        return guide.choice(self.name), guide.without(self.name)
+    def questions(self):
+        place, ask, used = self._wording()
+        return f"{place} {ask}", f"{place} what would go wrong in {self.name} without {used}?"
+
+    def spoken(self):
+        place, ask, used = self._wording()
+        return guide.choice(place, ask), guide.without(place, self.name, used)
 
     def statement(self):
         """The decision in one sentence, for the brief."""

@@ -43,7 +43,7 @@ GUIDE = {
     "glm4-9b-0414": {"trial": "", "mark": "40", "rates":
                      "In the last test the system confirmed about 85 of 100 right answers, but only about 43 of 100 that were mostly right with one wrong "
                      "detail. One wrong detail can still bring correctness close to 0."},
-    "qwen3.5-9b": {"trial": "- The model is Qwen 3.5 9B and grades the main idea of an answer. This is version 2.3: it grades like version 2.2, and its questions say what they are looking for.\n",
+    "qwen3.5-9b": {"trial": "- The model is Qwen 3.5 9B and grades the main idea of an answer. This is version 2.4: it grades like version 2.2, and its questions ask for everything that is graded.\n",
                    "mark": "68", "rates":
                    "On six projects that were never used before, version 2 of 28 December confirmed 78 of 100 right written answers, 38 of 100 that were mostly right with one wrong "
                    "detail, and 1 of 100 wrong ones. Quick spoken answers score lower: in three practice sessions it confirmed 10 of 18 right ones."},

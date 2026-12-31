@@ -1,181 +1,214 @@
-"""What a question is looking for, in plain words, as the second part of the question.
+"""The questions as they are asked. Each asks for everything that the grading looks at, in one piece.
 
-Two testers read the questions as narrower than the grading: a question about a commit quotes two lines and is compared with the
-whole change. This part says how much to cover, what is not needed and what the question is meant to show. It follows from what the
-judge checks (ANSWER_NEEDS and llm/notes_judge.py). The judge itself reads the question without it, as its marks were chosen.
+Two testers read the short questions as narrower than the grading: a question about a commit quotes two lines and is compared with the
+whole change. The short form of a question stays beside its spoken form. The judge reads the short one, because its marks were chosen
+with it, and the plan shows it. What the spoken form asks for follows from ANSWER_NEEDS and llm/notes_judge.py.
+
+Two kinds are asked in their short form, because a longer one drew out worse answers in a test: the overview of a project (flow.py) and
+the follow-up about a changed design (assessment.py). Asking for more than is graded makes an answer worse.
 """
 
 import re
 
-LEAD = " What I am looking for: "
-NO_REASONS = " Reasons for the design are not part of this question."
+
+def parts(name):
+    return (f"Give me an overview of how the whole of {name} is built: which main files or modules does it consist of, what is each one responsible "
+            f"for, and which one uses which? One sentence for each part is enough.")
 
 
-def function(name):
-    return (f"all of {name}, not just one line. Say what goes in, the main steps in their order, any special case, and what it "
-            f"returns or changes. This shows whether you know the code as a whole.{NO_REASONS}")
+def limits(name):
+    return (f"What are the real limits of {name} as it is today: which two or three things can it not do yet, or where would it fail, and which of "
+            "these would you change first?")
 
 
-def case(name):
-    return (f"only this one case. Say what {name} does then, step by step, and what the result is. This shows whether you know the less "
-            "usual ways through your code. The rest of it is not needed.")
+def together(place, name, first, second):
+    return (f"In {place} of {name}, {first} calls {second}. How do the two divide the work: what does {first} do itself, what does it leave to "
+            f"{second}, what does it pass in, and what, if anything, comes back and is used afterwards?")
 
 
-def result(name, why=False):
-    return (f"the outcome, not every step. Say what {name} hands back, writes or leaves changed, and which input or condition leads to "
-            f"which result.{' That is what I mean by why.' if why else ''}{NO_REASONS}")
+def state(place, name, kind):
+    return (f"{place} of {name} defines {kind}. What does it hold, which functions create, read or change it, and what exactly would go wrong if two "
+            "parts of the program disagreed about it?")
 
 
-def example(name):
-    return (f"one example of your own choice, followed to the end. Name the input, say what {name} does with it in order, and what comes "
-            "out. This shows whether you can trace your own code.")
+def failure(place, name, function):
+    return (f"What can go wrong in {function} ({place} of {name}) and in the functions that it calls, what causes each of these failures, and what "
+            "does the program do in each case: does it stop, report an error, use a default or go on?")
 
 
-WHOLE = ("an overview of the whole program, not of one function. Say what goes in, the main steps in their order with the part of the code "
-         f"that does each, and what the user gets. A few sentences are enough.{NO_REASONS}")
+def tests(name):
+    return (f"Give me an overview of all the tests of {name}: which kinds of behaviour do they check, which one of these existing tests protects you "
+            "most and why, and which important thing does none of them check?")
 
 
-def path_through(start):
-    return (f"the whole way through the project, not only {start} itself. Say what comes in, which parts are called in which order, what "
-            f"each one adds, and what comes out.{NO_REASONS}")
+def function(name, path, place):
+    return (f"In {path}, explain {name} as a whole, from its input to its result: what goes in, what are the main steps in their order, how does it treat "
+            f"special cases, and what does it return or change at the end?",
+            f"Take {name} in {path} as a whole, from its first line to its last: what is its job, what goes in, which steps does it go through in which "
+            f"order, how does it treat special cases, and what does it return or change?",
+            f"Which part of the work does {name} in {path} do, and how does it work as a whole: what goes in, what are the main steps in their order, how "
+            f"does it treat special cases, and what does it return or change?")[place % 3]
 
 
-PARTS = ("an overview of the whole project. Name the main files or modules, give each one sentence about its job, and say which one uses "
-         f"which.{NO_REASONS}")
-LIMITS = ("the real limits of the program as it is today. Name two or three things it cannot do or where it would fail, and the one you "
-          "would change first. This shows whether you see the weak points of your own work.")
+def case(name, path, condition):
+    return (f"In {path}, what happens in {name} in the one case when {condition}: what does the code do then, step by step, what does it skip, and "
+            "what is the result?")
 
 
-def together(first, second):
-    return (f"both functions and the line between them. Say what {first} does itself, what it leaves to {second}, what it passes in, and "
-            f"what it does with the result.{NO_REASONS}")
+def result(name, path):
+    return f"In {path}, what does {name} return, write or change in the end, and which input or condition leads to which result?"
 
 
-def state(name):
-    return (f"the whole type, not one field. Say what {name} stores, which functions create, read or change it, and one concrete thing "
-            "that would go wrong if two parts held different values.")
+def change(dated, where, path, place, replaced, added, fixes, shown):
+    if replaced and added:
+        asks = (f"{dated} you fixed a problem in {where}. What was going wrong before, what did you change in this file to solve it, and what does the code do now?"
+                if fixes else
+                (f"{dated} you changed {where}. Taking your whole change to this file together, how did the code work before, what is different now, and why did you change it?",
+                 f"{dated} you worked on {where}. Taking your whole change to this file together, what was not good enough before, what is different now, and why did you change it?")[place % 2])
+    elif added:
+        asks = (f"{dated} you added code to {where}. What was missing before, what does all of the new code in this file do, and why did you add it?",
+                f"{dated} you added code to {where}. Which problem did you want to solve there, what was missing before, and how does all of the new code in this file solve it?")[place % 2]
+    else:
+        asks = f"{dated} you removed code from {where}. What did all of the removed code do, and why was it no longer needed?"
+    return asks + (f" [To remind you, some of the changed lines, {shown}]" if shown else "")
 
 
-def failure(name):
-    return (f"every failure that {name} deals with, also in the functions it calls. For each one, say what causes it and what the program "
-            "then does, such as stop, report an error, use a default or go on. The normal case is not needed.")
+def change_example(path, commit):
+    return (f"Stay with that change to {path} ({commit}) and pick one example yourself, a concrete input or state: what does the new code do with it, "
+            "step by step, and what comes out?")
 
 
-TESTS = ("an overview of all the tests, not of one. Say which kinds of behaviour they check, the test you would miss most and why, and "
-         "something important that no test covers.")
+def choice(place, ask):
+    """`ask`: the short question about the decision."""
+    if ", and what" in ask:   # it already asks for the other side
+        return f"{place} {ask.replace(', and what', ', which problem does this decision solve, and what')}"
+    return f"{place} {ask[:-1]}, what does this decision give you here, and what would the other way cost you?"
 
 
-def change(replaced, removed, quoted):
-    whole = "the whole change to this file" + (". The quoted lines are only a reminder." if quoted else ", not just one line of it.")
-    says = ("what the removed code did and why it could go" if removed else "how the code worked before or what was wrong, what is different now, and the reason you changed it"
-            if replaced else "what was missing before, what the new code does, and the reason you added it")
-    return f"{whole} Say {says}. This shows whether the work was yours and whether you know why it was needed."
+def without(place, name, used):
+    return (f"{place} what does {used} do in {name} today, and what would go wrong without it: in which situation would the problem show, and what "
+            "would happen then?")
 
 
-CHANGE_EXAMPLE = ("one example of your own choice. Name the input or state, say what the new code does with it, and what comes out. This "
-                  "shows whether you can trace the change you made. The rest of the change is not needed.")
+def technique(name, project, place):
+    return (f"Your résumé mentions \"{name}\" for {project}. Why did you choose it: which problem does it solve in this project, what else could you "
+            "have used, and what does the choice give you and cost you?",
+            f"Your résumé mentions \"{name}\" for {project}. Which problem does it solve in this project, why did you not take a simpler solution, and "
+            "what would you lose with one?",
+            f"Suppose I say that {project} does not need \"{name}\" from your résumé. How would you defend the decision: which problem does it solve in "
+            "this project, what would change without it, and what does it cost you?")[place % 3]
 
 
-def choice(name):
-    return (f"your reason for this decision in {name}, not a description of every step. Say in a sentence what the code does with it, what "
-            "that gives you here, and what the other way would cost.")
+def uses(place, function, name):
+    return (f"{place} how does your own code in {function} use {name}, from start to end: what goes into {function}, what are the steps in their "
+            "order, and what comes out?")
 
 
-def without(name):
-    return (f"the concrete effect in {name}. Say what this part does there today, and what would happen, and in which situation, if it "
-            "were gone.")
+def adapt(situation, path, name):
+    return (f"Suppose {situation}. In {path}, would {name} still cope as it is written today, and why or why not? If it would not, which concrete "
+            "change would you make, and how would that solve it?")
 
 
-TECHNIQUE = ("the reason behind this decision, as you would defend it in a design review. Say which problem in this project it solves, "
-             "what else you could have used, and what the choice gives you and costs you. A textbook definition is not needed.")
+def job_function(asks, label, path, place):
+    return (f"{asks} In {path}, how does {label} work as a whole, step by step: what goes in, what are the main steps in their order, what does it decide, "
+            "and what does it return or change?",
+            f"{asks} Pick one concrete input for {label} in {path}, say what it is, and follow it to the end: what happens to it, step by step, and what comes out?",
+            f"{asks} Explain {label} in {path} as a whole, as in a code review: what does it take, which steps does it go through in which order, what does "
+            "it decide, and what does it return or leave changed?")[place % 3]
 
 
-def uses(name, technique):
-    return (f"how your own code does it, not how {technique} works in general. Say what goes into {name}, the steps in their order, and "
-            f"what comes out.{NO_REASONS}")
+def job_result(asks, label, path):
+    return f"{asks} In {path}, what does {label} return, write or change in the end, and which input or condition leads to which result?"
 
 
-def adapt(name):
-    return (f"how you would adapt your design, starting from {name} as it is today. Say whether it would cope and where it would fail "
-            "first, then name one concrete change and why it would help. If it already copes, say what makes it cope.")
+def job_test(asks, label, path):
+    return (f"{asks} Explain the whole test {label} in {path}: which situation does it set up, what does it run, which result does it expect, and which "
+            "mistake in the program would make it fail?")
 
 
-def adapt_next(name, situation):
-    return (f"one concrete change for the situation of the last question, that {situation}. Name the part of {name}, say how you would "
-            "change it, and what the code that calls it would see or have to do differently.")
+def job_test_result(asks, label, path):
+    return (f"{asks} What does the program produce or change while the test {label} in {path} runs, step by step, and at which point does the test "
+            "check it?")
 
 
-JOB = " This shows whether your own code covers the skill, so general knowledge about it is not needed."
+_CLASS = re.compile(r"\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+(\w+)")
 
 
-def job_function(name):
-    return (f"all of {name}, not just one line. Say what goes in, the main steps in their order, what it decides, and what it "
-            f"returns or changes.{JOB}")
+def class_around(lines, first=None):
+    """The class that starts last before line `first`, or the only class of a file."""
+    found = [match[1] for line in lines[:first] if (match := _CLASS.match(line))]
+    return found[-1] if found and (first is not None or len(found) == 1) else None
 
 
-def job_test(name):
-    return (f"the whole test. Say which situation {name} sets up, what it runs, which result it expects, and one mistake in the program "
-            f"that would make it fail.{JOB}")
+def name_constructor(question, owner):
+    """`owner`: the class, or None. Quoted lines of a change stay as they are."""
+    asks, mark, quoted = question.partition(" [To remind you,")
+    name = "the constructor" + (f" of {owner}" if owner else "")
+    return re.sub(r"(?<![\w.:/\"])(?:constructor|__init__)(?![\w(\"]|\.\w)", lambda _: name, asks) + mark + quoted
 
 
-DOCKERFILE = f"the whole file, from the first step to the last. Say what each step adds, and what would change if the order were different.{JOB}"
-REBUILD = "what is built again and what is reused after a change to the source code only, and which line of the file decides that."
-LAYOUT = f"the visible effect of these rules together, not one property. Say which part of the page they are for and how they place it.{JOB}"
-NO_LAYOUT = "what a user would see. Say which part of the page would look different, and how."
+def dockerfile(asks, path):
+    return (f"{asks} Go through all of {path}, from the first step to the last: what does each step add, and why are the steps in this order?",
+            f"{asks} In {path}, which steps run again when only the source code changes, which results are reused, and what in the file decides that?")
 
 
-SCRIPT = f"the whole file, not just one line. Say what it is for, what goes in, the main steps in their order, and what is there afterwards.{JOB}"
-SCRIPT_RESULT = "the state before and after. Say what the file reads or needs, and which files, data or output exist once it has run."
-PURPOSE = "the purpose in plain words. Say what it does for its users and who they are. Technical details are not needed."
-ATTRIBUTION = ("your own share of the work. Name the files, functions or decisions that are yours, and what other people or tools "
-               "contributed. An honest small part is a good answer.")
-GAPS = {   # by the kind of the résumé check: the question and its follow-up
-    "credit": ("a clear line between your work and theirs. Name the files or functions you wrote, the ones you took over, and what you "
-               "changed in those.",
-               "your own contribution. Name one concrete part, what it does, and the problem you had to solve to build it."),
-    "team": ("your own share. Name the files or functions you wrote, and say what your teammates did in this part.",
-             "who did what. Name the parts and people's roles, and at least one decision that was yours."),
-    "build": ("the cause and the repair. Say what the error message means, which file or setting is behind it, and what you would "
-              "change. It may also be a problem of the machine it was built on.",
-              "the exact way from a fresh copy to a running program: tools and versions, commands in their order, and what you see when it works."),
-    "time": ("the history of the work in your own words. Say when you worked on it, where the code was, and why the commits show it "
-             "differently. A moved or squashed repository is a normal answer.",
-             "the first and the last step. Say what the first version could do, and what the latest addition is."),
-    "figure": ("how the number came about. Say what was measured, the command or script, the machine, the input and its size, and "
-               "whether you still have the output.",
-               "steps that another person can repeat. Name the script or command, the input, and where the number appears."),
-    "language": ("whether both belong to the same project. Say which version is in this repository, where the other one is, and which files you wrote.",
-                 "the one part that would not carry over easily. Name it, and say what the other language does differently there."),
-    "missing": ("what the missing file does and why it is not here. Say what the rest of the code needs from it, and whether it was "
-                "left out on purpose.",
-                "one part that you know well. Say what goes in, the main steps in their order, and what comes out."),
-}
-GAPS["told"] = GAPS["figure"]
-_CLAIMED = ("what exists today, and where. Name the file or function that shows it, or say plainly that it is planned, was removed, or "
-            "is somewhere else.",
-            "a first step that fits your code of today. Name the file, what you would change in it, and one thing that could break.")
-FIGURE, CLAIM, DECISION, SKILL = (   # about the résumé alone, where no code was supplied
-    (GAPS["figure"][0],
-     "a real case that you saw. Name the input or situation, what happened, and how you noticed it."),
-    ("how your own version works, not the idea in general. Say what goes in, the main steps in their order, and what comes out.",
-     "one example of your own choice, followed to the end. Name the input, each step it goes through, and what comes out."),
-    ("your judgement as a designer. Name one decision, the alternatives you had, and what the choice gave you and cost you in this project.",
-     "the first real bottleneck. Name the part that would fail or slow down first, why that one, and a concrete change."),
-    ("a concrete use, not a definition. Name the project, the part where you used it, and what you did yourself.",
-     "one real problem. Say what you saw, how you found the cause, and what fixed it."))
-HARDEST = ("your own experience of building it. Name one part, say what made it difficult and what finally worked. This is recorded "
-           "and not scored.",
-           "one attempt that failed. Say what you tried, what you saw, and what you changed because of it.")
+def layout(asks, path, first, last):
+    rules = f"the layout rules from line {first} to {last}"
+    return (f"{asks} In {path}, what do {rules} do together: which part of the page are they for, how do they place it, and what does the user see?",
+            f"{asks} In {path}, how would the page look to a user without {rules[4:]}: which part would be different, and how?")
 
 
-def only_repeats(answer, question, wants):
-    """Whether an answer of some length only gives the second part of the question back, with words of the question at most."""
-    said, asked, wanted = (re.findall(r"\w+", text.casefold()) for text in (answer, question, wants))
-    if len(set(said) & (set(wanted) - set(asked))) < 5:
-        return False   # "The import now names the new path" uses the words of the question and is an answer
-    known = {*asked, *wanted, "i", "my", "me", "it", "its", "is", "are", "the", "a", "and", "will", "then"}
+def script(asks, path):
+    return (f"{asks} What is {path} for, and what does the whole file do: what goes in, what are the main steps in their order, and what is there afterwards?",
+            f"{asks} What does {path} read or need before it runs, and what is different after it has run: which files, data or output exist then?")
+
+
+def purpose(name):
+    return f"In a sentence or two, without technical details: what is {name} for, who would use it, and what does it do for them?"
+
+
+def attribution(name, account):
+    """`account`: the sentence about commits under a similar name, when there is one."""
+    return (f"{account} Is that your account, and which files, functions or decisions in those commits are yours?" if account else
+            f"What was your personal contribution to {name}: which files, functions or decisions are yours, and what did other people or tools contribute?",
+            f"For {name}, can you clarify whether you contributed any code or other work, and if so, which files, functions or decisions are yours, also when it is only a small part?")
+
+
+def hardest(name):
+    return (f"Which part of {name} took you the longest to get right, what made it hard, and what worked in the end?",
+            "What did you try first there, how did you notice that it did not work, and what did you change because of it?")
+
+
+def figure(shown, name):
+    return (f"Your résumé gives the figure \"{shown}\" for {name}. How did you measure it: with which command or script, on what machine, with what input "
+            "of what size, and do you still have the output?")
+
+
+def slowest(name):
+    return f"What is the slowest or weakest case of {name} that you have seen: what was the input or situation, what happened, and how did you find it?"
+
+
+def claim(text, name):
+    return (f"Your résumé says: \"{text}\". How does that work in your version of {name}: what goes in, what are the main steps in their order, and what comes out?",
+            f"Take one concrete input and follow it through that part of {name}: which steps does it go through, and what comes out?")
+
+
+def decision(name):
+    return (f"In {name}, which design decision mattered most, what else did you consider, why did you reject it, and what does your choice give you and cost you?",
+            f"With a hundred times more data, which part of {name} would fail or slow down first, why that one, and what would you change?")
+
+
+def skill(requirement):
+    return (f"The role asks for \"{requirement}\". In which of your projects did you use it, in which part of the project, and what did you do there yourself?",
+            f"What went wrong with {requirement} there at first, how did you find the cause, and what fixed it?")
+
+
+def only_repeats(answer, question, spoken):
+    """Whether an answer of some length only gives the question back, in its short or its spoken form.
+
+    The quoted lines of a change are left out: "The import now names github.com/..." uses their words and is an answer.
+    """
+    said = re.findall(r"\w+", answer.casefold())
+    known = {*re.findall(r"\w+", " ".join(re.sub(r" \[(?:The change|To remind you), .*", "", text) for text in (question, spoken)).casefold()),
+             "i", "my", "me", "it", "its", "is", "are", "the", "a", "and", "will", "then", "say", "explain"}
     return len(said) >= 8 and sum(word not in known for word in said) <= 0.1 * len(said)
-
-
-def gap(kind, follow):
-    return GAPS.get(kind, _CLAIMED)[follow]

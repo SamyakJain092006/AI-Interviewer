@@ -1,6 +1,6 @@
 # Requirement check, 31 December 2026
 
-Every requirement of the problem statement against version 2.3. "Met" means that a test or a run shows it. Two separate sessions that knew only the problem statement and the files checked it on 30 December. Both found faults in rows that had been called "Met". Those rows are marked with *; the repairs are tested in `tests/test_audit.py` and `tests/test_second_audit.py`. No separate session has checked versions 2.2 and 2.3. Version 2.3 changes the wording of the questions and not the judge.
+Every requirement of the problem statement against version 2.4. "Met" means that a test or a run shows it. Two separate sessions that knew only the problem statement and the files checked it on 30 December. Both found faults in rows that had been called "Met". Those rows are marked with *; the repairs are tested in `tests/test_audit.py` and `tests/test_second_audit.py`. No separate session has checked versions 2.2 and 2.3. Version 2.3 changes the wording of the questions and not the judge.
 
 ## Objectives
 

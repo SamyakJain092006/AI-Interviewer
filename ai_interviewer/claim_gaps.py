@@ -102,8 +102,35 @@ class ClaimGap:
                 "missing": f"{place} uses {topics}, which is not committed", "told": f"only {place} gives the figure \"{topics}\"",
                 "build": "the build failed", "time": f"the history does not show {topics}"}[self.kind]
 
-    def wants(self):
-        return guide.gap(self.kind, 0), guide.gap(self.kind, 1)
+    def spoken(self, project):
+        """The same two questions as they are asked, with everything a useful answer names."""
+        topics, first = _join(self.topics), self.topics[0]
+        place = self.excerpt.source.path if self.excerpt is not None else ""
+        if self.kind == "credit":
+            return (f"In {project}, {place} names {topics}, not you. Which files or functions did you write yourself, which ones came from there, and what did you change in those?",
+                    f"Which part of {project} would not exist without you: what does it do, and what was the hardest problem that you had to solve to build it?")
+        if self.kind == "team":
+            return (f"Your résumé says: \"{_short(self.claims[0].text)}\". In {project}, other people committed most of that code, "
+                    f"for example {place}. Which files or functions of it did you write yourself, and what did your teammates do in this part?",
+                    f"How did your team split the work on {project}: who did which part, and which decisions were yours?")
+        if self.kind == "build":
+            return (f"The supplied build of {project} failed: \"{_short(first)}\". What does this message mean, which file or setting causes it, and what has to change so that it builds?",
+                    f"How do you get from a fresh copy of {project} to a running program on your own machine: which tools and versions do you need, which commands do you run in which order, and what do you see when it works?")
+        if self.kind == "time":
+            return (f"Your résumé says {topics} for {project}, but {self.raw}. How did the work really go: when did you work on it, where was the code before that, and why does the history look different?",
+                    f"What could the first working version of {project} do, and what did you add last?")
+        if self.kind in {"figure", "told"}:
+            return (guide.figure(topics, project),
+                    f"What would someone have to run in {project} to see \"{topics}\" for themselves: which script or command, with which input, and where does the number appear?")
+        if self.kind == "language":
+            return (f"Your résumé lists {topics} for {project}, but the repository is written in {self.raw}. Is this the same project, where is the version that your résumé means, and which parts did you write?",
+                    f"What would be hardest about moving {project} from {self.raw} to {first}: which part would not carry over, and what would you have to do differently there?")
+        if self.kind == "missing":
+            return (f"In {project}, {place} uses {topics}, which is not in the repository. What does it contain, what does the rest of the code need from it, where is it now, and why was it left out?",
+                    f"Take one part of {first} that you wrote. How does it work, step by step: what goes in, what does it do, and what comes out?")
+        return (self.questions(project)[0].replace("What did you actually build, and where is it?",
+                                                   "What did you actually build, which file or function shows it, or is it only planned, removed or somewhere else?"),
+                f"If you added {first} to {project} now, which file would you change first, what would you change in it, and what could go wrong?")
 
     def questions(self, project):
         topics = _join(self.topics)

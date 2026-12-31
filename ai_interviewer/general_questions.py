@@ -111,9 +111,11 @@ class Function:
             follow = f"In {path}, what does {self.name} return or change, and why?"
         return primary, follow
 
-    def wants(self):
-        """What the question and its follow-up are looking for."""
-        return guide.function(self.name), guide.case(self.name) if self.condition else guide.result(self.name, why=True)
+    def spoken(self, place=0):
+        """The question and its follow-up as they are asked."""
+        path = short_path(self.excerpt.source.path)
+        return (guide.function(self.name, path, place),
+                guide.case(self.name, path, self.condition) if self.condition else guide.result(self.name, path))
 
 
 def short_path(path):

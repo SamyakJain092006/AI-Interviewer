@@ -181,7 +181,7 @@ class GeneralQuestionTests(unittest.TestCase):
                 self.assertEqual(suggestion["evidence"][0]["end_line"], 6)
                 session.asked(suggestion["question"])
                 self.assertEqual(session.sources[session.pending[1]].text, body)
-                self.assertTrue(session.record("It does some work there.")["follow_up"].partition(guide.LEAD)[0].endswith(f"when {condition}?"))
+                self.assertTrue(session.record("It does some work there.")["follow_up"].count(f"when {condition}:"))
 
     def test_model_support_waits_for_same_function_follow_up(self):
         backend = Scripted({"scaled": "yes", "rounded": "yes"})
@@ -191,10 +191,10 @@ class GeneralQuestionTests(unittest.TestCase):
         session = self.start(project("tool", {"src/main.py": FUNCTION}), session=model)
         primary = "In src/main.py, what does normalize do, and how does it do it?"
         follow_up = "In src/main.py, what happens in normalize when value < 0?"
-        self.assertEqual(session.suggest()["question"], primary + guide.LEAD + guide.function("normalize"))
+        self.assertEqual(session.suggest()["question"], guide.function("normalize", "src/main.py", 0))
         session.asked("  " + primary.upper() + "  ")
         feedback = session.record("The scaled value is twice the absolute value.")
-        self.assertEqual(feedback["follow_up"], follow_up + guide.LEAD + guide.case("normalize"))
+        self.assertEqual(feedback["follow_up"], guide.case("normalize", "src/main.py", "value < 0"))
         self.assertIn("Explained normalize consistently", feedback["assessment"])
         self.assertEqual(session.notes()["verified"], [])
         self.assertIsNone(session.report()["skills"]["understanding"]["level"])

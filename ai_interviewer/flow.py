@@ -39,7 +39,7 @@ class Flow(SourceExcerpt):
     readme: SourceExcerpt | None = None   # the part of the README that the judge reads too
     asks: str = ""         # another question than the way from start to end (angles.py)
     reason: str = ""
-    wants: str = ""        # what the question is looking for (guide.py)
+    spoken: str = ""       # the question as it is asked (guide.py)
 
 
 def _header(function):
@@ -274,8 +274,8 @@ _ACTION = (
 )
 
 
-def flow_wants(flow):
-    return flow.wants or (guide.WHOLE if flow.whole else guide.path_through(flow.start))
+def flow_spoken(name, flow, place):
+    return flow.spoken or flow_question(name, flow, place)
 
 
 def flow_question(name, flow, place):

@@ -105,7 +105,7 @@ class FlowTests(unittest.TestCase):
 
     def test_one_good_ownership_answer_is_not_enough_for_author(self):
         self.start()
-        self.interview(lambda suggestion: "A good answer." if suggestion["area"] == "ownership" and "did that code do" in
+        self.interview(lambda suggestion: "A good answer." if suggestion["area"] == "ownership" and "how did the code work before" in
                        suggestion["question"] else "It handles that.")
         report = self.session.report()
         self.assertEqual(report["skills"]["ownership"]["level"], 3)
@@ -115,7 +115,8 @@ class FlowTests(unittest.TestCase):
         self.start()
         question = self.session.suggest()["question"]
         self.session.asked(question)
-        self.assertEqual(self.judge.prepared, [("how", question.partition(" What I am looking for: ")[0])])   # its marks were chosen without the second part
+        self.assertEqual(self.judge.prepared, [("how", self.session.questions[self.session.pending[1]])])   # its marks were chosen with the short form
+        self.assertNotEqual(self.judge.prepared[0][1], question)
 
     def test_plain_name_ignores_pronouns_titles_and_degrees(self):
         for text in ("Priya Sharma (she/her)", "Ms. Priya Sharma", "Priya Sharma, B.Tech", "Priya Sharma she/her"):

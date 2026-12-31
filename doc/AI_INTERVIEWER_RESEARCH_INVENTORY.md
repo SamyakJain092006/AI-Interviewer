@@ -197,7 +197,7 @@ For the judge, first-function, speed and notes-length comparisons the decision r
 
 ---
 
-### C8. Versions 2 to 2.3 (28 to 31 December; `AI_INTERVIEWER_VERSION2_2026-12-28.md`, `AI_INTERVIEWER_VERSION21_2026-12-29.md`)
+### C8. Versions 2 to 2.4 (28 to 31 December; `AI_INTERVIEWER_VERSION2_2026-12-28.md`, `AI_INTERVIEWER_VERSION21_2026-12-29.md`)
 Every rule was written before the result it judges. "Confirmed" is the share of answers that earn credit.
 
 | Question | Data | Result | Decision |
@@ -216,6 +216,9 @@ Every rule was written before the result it judges. "Confirmed" is the share of 
 | The same, only for questions that point at the work | 97 published interview questions, asked twice | 192 of 194 left alone, as before; right answers on the 76 at least 85% | kept |
 | Which notes help to grade a proposal? | tuning 128, deciding 24 questions | no notes: right and short 70% and 92%; notes of the model: 64% and 85%; facts only: 65% and 85%; vague and wrong at most 2.1% | no notes |
 | Do questions that say what they are looking for change the grading? | 34 candidates, 204 interviews; 688 stored answers | the judge reads the same in 2,918 of 2,918 cases; all 688 scores the same | kept (version 2.3) |
+| Does one detailed question draw out better answers than the short one? | simulated candidate, 383 public questions, 766 pairs, then 192 questions with new wordings | first wording 83.4% confirmed against 86.0% (p = 0.08), second 85.6 against 86.2%; overview 16 against 25 of 28, follow-up of a change 43 against 55 of 80 | no measurable gain; kept for most kinds because testers asked for it, two kinds back to the short form (version 2.4) |
+| Should the judge read the detailed question? | 612 stored answers | right 134 → 130 of 153, one wrong detail 79 → 61, wrong 5 → 4 | no |
+| Does a slightly changed question stay with its code? | 1,029 questions of 29 candidates | wrong or no code: "please" 60 → 0, typos 30 → 0, last part left out 20 → 0; other questions caught: 0 of 45,165 | in (version 2.4) |
 | Is "what does that depend on?" clearer than "and why?" | 27 functions, 108 answers, both wordings | right 26 against 27 of 27, one wrong detail 15 against 18 | the old wording stays |
 | Can an answer earn credit by repeating what the question is looking for? | 224 such answers, 6,041 stored ones | none confirmed, 10 would have earned level 1; with the repair 0, and no stored answer is caught | repaired |
 
@@ -225,7 +228,7 @@ Not solved: whole-project answers about programs with many options; right but sh
 
 | Suite | Count over time | Command | Notes |
 |---|---|---|---|
-| Unit tests (`tests/test_*.py`) | 116 (Dec 21) → 119 → 123 → 129 → 135 (verdict fixes) → 155 (Phase 0) → 162 (Phase 3a) → 169 (Phase 3b) → 175 (iter 1) → 188 (coverage) → 195 (iter 2) → 212 (Dec 27) → 262 → 291 → **298 (frozen system, Dec 28)** → 401 (version 2.2) → 411 (version 2.3, Dec 31) | `python3 -m unittest discover -v` | includes `test_model_verdicts`, `test_claim_worker`, `test_model_adapter`, `test_general_questions`, `test_ownership`, `test_design_jobfit`, `test_verdicts`, `test_accuracy_iter1/2`, `test_independent_f1…f7` |
+| Unit tests (`tests/test_*.py`) | 116 (Dec 21) → 119 → 123 → 129 → 135 (verdict fixes) → 155 (Phase 0) → 162 (Phase 3a) → 169 (Phase 3b) → 175 (iter 1) → 188 (coverage) → 195 (iter 2) → 212 (Dec 27) → 262 → 291 → **298 (frozen system, Dec 28)** → 401 (version 2.2) → 411 (version 2.3) → 425 (version 2.4, Dec 31) | `python3 -m unittest discover -v` | includes `test_model_verdicts`, `test_claim_worker`, `test_model_adapter`, `test_general_questions`, `test_ownership`, `test_design_jobfit`, `test_verdicts`, `test_accuracy_iter1/2`, `test_independent_f1…f7` |
 | Integration (Campus Eats) | 7 cases, 28 interviews per run | `python3 -m tests.run_cases vendor/starter-kit tests/campus_eats/oracle.py <fresh dir>` | independent oracle; equal replies across class and JSON Lines connections and both replays; passed on every release candidate |
 | Hostile interviews | 33 → 38 | `tests/adversarial/run_cases.py` | also run with the model on the T4 |
 | Résumé attacks, random interviews | 24; 156 | `tests/adversarial/resume_attack.py`, `fuzz.py` | no failure, without the model |

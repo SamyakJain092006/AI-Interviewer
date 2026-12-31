@@ -260,3 +260,73 @@ Adapter manifest 44955405, T4, the submission notebook with a test in place of i
 Simulated candidates: "Author" for g1, g2 and g4 with right answers, never with wrong ones, as with version 2.2. The 688 opened answers: the same result and the same scores for all 688.
 Without the model: 411 unit tests, integration 7 of 7, hostile 41 of 41, six samples in both modes valid and twice identical.
 Not known yet: whether people answer the new questions better.
+
+# Version 2.4: the whole request in one question (rules written 31 December, 03:05, before the code)
+Samyak read the first question of version 2.3 and asked for one detailed question, without a second paragraph that explains it.
+**Change.** Each kind of question gets a spoken form that asks for everything the grading looks at, in one piece. The short form stays in the program: it is what the judge reads and what the plan shows.
+It goes in only if:
+1. the judge gets the same request as with version 2.2 for every question of the stored candidates, in both modes, without an exception;
+2. every suggested question and follow-up is asked in the spoken form, on one line, without a separate explanation, and names no file, function or value that the short form or the question before it does not name;
+3. a question that the interviewer changes a little stays tied to its code, and one that names another function does not;
+4. an answer that only gives the question back earns nothing: all such answers are caught, and none of the 6,041 stored answers;
+5. all unit tests, the integration runs, 41 hostile cases and the six samples pass, and the end-to-end run on the T4 keeps every limit and gives the 688 stored answers the same scores.
+
+**Checks without the model (31 December, 04:00).** Rule 1: 2,918 of 2,918 requests to the judge are the same as with version 2.2. Rule 2: 1,154 different spoken questions, 80 words at most, median 38; none names a new file, function or value. Rule 4: 5,765 of 5,765 ways of giving a question back are caught, none of the 6,041 stored answers.
+**Rule 3 failed at first and led to a repair.** All 1,029 questions of 29 candidates were changed a little, as an interviewer would. Number that was then compared with other code, or with none:
+
+| Change | version 2.2 | spoken form, before | after the repair |
+|---|---:|---:|---:|
+| "Could you please tell me: ..." in front | 60 | 13 | 0 |
+| typos | 30 | 5 | 0 |
+| the last part left out | 20 | 44 | 0 |
+
+Repair: a question that still has most of the words of the suggestion, and names no function, file or quoted text that the suggestion does not name, belongs to it. It must not catch other questions: 0 of 43,262 checks with 97 published interview questions, 0 of 1,238 with own questions of interviewers, 0 of 665 in which only the function name was replaced.
+
+## Two more questions about the spoken form (rules written 31 December, 03:35, before any item or result)
+**A. Does the spoken form draw out what is graded?** The same simulated candidate answers the short and the spoken form of a question. It is the model itself, sees the code that the judge sees, and is told to answer only what the question asks. Two ways of answering: calm (at most four sentences) and in a hurry (at most two). Both answers are graded in the same way, with the short form.
+Questions: from the stored public candidates, none of a tester; at most 20 for each kind, chosen by a hash.
+The spoken form keeps its place if over both ways of answering it is confirmed at least as often as the short form. It is called better only if it is confirmed at least 5 points more often and a sign test on the pairs that differ gives p < 0.05. If it is confirmed less often, the kinds that lose are looked at and rewritten once.
+Limit, known before: a model that reads the code is no person who remembers it. This tests the question, not people.
+
+**B. Should the judge read the spoken form as well?** The stored answers with labels of version 2 (the opened set), for the questions that still exist, scored with the short and with the spoken form in front of the judge.
+It changes only if right answers are confirmed at least 3 points more often, and wrong and partly right ones not more often. The stored answers were written for the short form, so this can only speak against a change by a little.
+
+**Result of A (31 December, 06:47; T4, 383 questions, two ways of answering, 766 pairs, no errors).** Short form confirmed 659 of 766 (86.0%), spoken form 639 (83.4%): 50 gained, 70 lost, sign test p = 0.08. Calm 89.3 → 87.7%, in a hurry 82.8 → 79.1%. **Not better, and below the short form, so the kinds that lose are looked at and rewritten once.** One kind lost clearly: the question about the tests, 28 → 13 of 40 (p = 0.0007).
+**Result of B.** With the spoken form in front of the judge: right 134 → 130 of 153, one wrong detail 79 → 61, partly right 1 → 0, wrong 5 → 4. **The judge keeps the short form.**
+
+**What the lost pairs show (read before the rewriting)**
+- Tests: "which test would you miss most" was read as "which test is missing". 29 of 40 answers name a test that does not exist, with the short form 0 of 40.
+- Overview: "from the moment it starts" draws the answer to the start-up code.
+- One concrete input: the answer explains the function and names no input.
+- Two functions: "the result that it gets back" is asked although some functions give nothing back.
+- Change for a new situation: "where would it fail first" is graded nowhere and makes the answer guess.
+- State: "different values for it" does not fit an interface or a type.
+
+### Second and last attempt for these kinds (rules written 31 December, 06:48, before the new wordings were run)
+Seven kinds get a new wording: overview, tests, state, two functions, change, follow-up of a change, one concrete input for a job requirement. Same test, with the 20 questions of the first run and up to 20 of each kind that no run has seen.
+C1. A new wording stays if on old and new questions together it is confirmed at least as often as the short form, or if it is less often by at most 10 points with p ≥ 0.05. Otherwise that kind is asked in its short form.
+The tests and the state have no unseen questions left, so these two are judged on the questions of the first run only, which is weaker. An eighth group, 8 questions of the first run with small repairs (whose constructor, whole job requirement, a question about a test), runs along under C1.
+C2. The total over all kinds is reported as it comes out, on the questions of the first run (unchanged kinds from the first run, changed kinds from the second), and for the unseen questions alone. There is no third attempt.
+Limit, known before: calm and hurried answers to one question are not independent, so p is a little too small.
+
+**Only the beginning of a question (31 December, 07:10, without the model).** A harsher change: only the part before the first colon is asked, as in "Give me an overview of all the tests of Bench Window?". Of 1,029 questions 33 were compared with other code and 73 with none. Repair: the opening of the suggested question, word for word and at least six words long, belongs to it, also after up to six other words. With the overview back in its short form, "Walk me through Flask." had only four words and lost its code again (13 and 62), so a whole first clause of four words is enough too. Now 4 and 58, all of them fragments that the cut itself made ("In src/wal.cpp, what happens in Wal?" from `Wal::append`, "In a sentence or two, without technical details?"). Other questions caught by mistake: still 0 of 45,165.
+
+**Result of the second attempt (31 December, 08:25; T4, 192 questions, 384 pairs, no errors).**
+
+| Kind | Pairs | Short form confirmed | New wording | First wording, same old questions | p | Rule C1 |
+|---|---:|---:|---:|---|---:|---|
+| Overview of the project | 28 | 25 | 16 | 8 → 8 of 12 | 0.004 | **back to the short form** |
+| Follow-up of a changed design | 80 | 55 | 43 | 24 → 18 of 40 | 0.02 | **back to the short form** |
+| Tests | 40 | 29 | 26 | 13 → 26 of 40 | 0.58 | stays |
+| State | 42 | 40 | 37 | 36 → 37 of 42 | 0.38 | stays |
+| Two functions | 52 | 44 | 44 | 33 → 39 of 42 | 1.0 | stays |
+| Change for a new situation | 80 | 60 | 58 | 28 → 29 of 40 | 0.79 | stays |
+| One concrete input | 46 | 33 | 36 | 27 → 31 of 40 | 0.51 | stays |
+| Small repairs | 16 | 15 | 14 | 16 → 14 of 16 | 1.0 | stays |
+
+C2. All questions of the first run: short 660 of 766 (86.2%), long 656 (85.6%), p = 0.77. Unseen questions alone: 81 against 72 of 112, p = 0.14.
+With the two kinds back in their short form: 669 of 766 (87.3%), unseen 80 of 112 against 81. This last total is flattering, because the two kinds were taken out after seeing their result. **What the test supports: the final questions are neither better nor worse than the short ones for a simulated candidate.** No answer names a test that does not exist any more (29 → 0 of 40).
+The question that follows one function through the project ("What happens inside X from the moment f is called") was in neither run. It has the same shape as the overview, so it goes back to its short form too. That is a judgement and no result.
+The short answers of the two runs are the same in 270 of 272 cases.
+
+**End to end with the final build of version 2.4 (31 December, 10:13; adapter manifest 6a9fba99, T4).** 24 of 24 harness runs valid, repeats identical, 41 of 41 hostile cases, slowest reply 5.5 s, preparation at most 31.7 s, RAM 3.1 GB, VRAM 5.8 GB. All 688 stored answers get the same scores as with version 2.2. 425 unit tests, integration 7 of 7.

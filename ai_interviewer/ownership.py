@@ -164,12 +164,15 @@ class CommitHunk:
         parts = ([f"before: {old}"] if old else []) + ([f"now: {new}"] if new else [])
         return f"{SHOWN}{' | '.join(parts)}]" if parts else ""
 
+    def _place(self):
+        path = short_path(self.path)
+        return (path, f"{path}, near {self.near}" if self.near else path,
+                f"On {self.date}, in commit {self.commit[:8]}," if self.date else f"In commit {self.commit[:8]},")
+
     def questions(self, place=0):
         """Ask for the version that the current code no longer shows, or for the reason code was added."""
-        path = short_path(self.path)
+        path, where, dated = self._place()
         shown = self.shown()
-        where = f"{path}, near {self.near}" if self.near else path
-        dated = f"On {self.date}, in commit {self.commit[:8]}," if self.date else f"In commit {self.commit[:8]},"
         follow = f"In that change to {path} ({self.commit[:8]}), what does the new code do for one specific input or state?"
         if re.search(r"(?m)^-.*\w", self.text) and re.search(r"(?m)^\+.*\w", self.text):
             if self.fixes:
@@ -181,9 +184,11 @@ class CommitHunk:
                     f"{dated} you added code to {where}. Which problem did you want to solve there, and how does the new code solve it?")[place % 2] + shown, follow
         return f"{dated} you removed code from {where}. What did it do, and why was it no longer needed?{shown}", follow
 
-    def wants(self):
+    def spoken(self, place=0):
+        path, where, dated = self._place()
         replaced, added = (re.search(rf"(?m)^{sign}.*\w", self.text) for sign in ("-", r"\+"))
-        return guide.change(bool(replaced), not added, bool(self.shown())), guide.CHANGE_EXAMPLE
+        lines = self.shown().removeprefix(SHOWN).removesuffix("]")
+        return guide.change(dated, where, path, place, replaced, added, self.fixes, lines), guide.change_example(path, self.commit[:8])
 
     def evidence(self):
         return {"type": "commit", "repo": self.repo, "commit": self.commit}

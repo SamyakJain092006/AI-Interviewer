@@ -37,7 +37,7 @@ def _parts(name, sources, pool, by_name, wrote):
     told = f"\n--- what the project's own {readme.source.path} says, where parts may be planned and not built\n{readme.text}" if readme else ""
     return Flow(first.source, first.first, first.last, "--- the main files of the project and what they define\n" + shown + told, (), "", True, readme,
                 f"Which main parts does {name} consist of, what is each one responsible for, and how do they depend on each other?",
-                f"the author can say which part of {name} does what.", guide.PARTS)
+                f"the author can say which part of {name} does what.", guide.parts(name))
 
 
 def _limits(name, sources, pool, by_name, wrote):
@@ -60,7 +60,7 @@ def _limits(name, sources, pool, by_name, wrote):
     source = SourceExcerpt(readme, kept[0][0], kept[-1][0], text)
     return Flow(readme, source.first, source.last, f"{text}\n{shown}", (), "", True, None,
                 f"What can {name} not do yet, or where does it reach its limits, and which of these would you change first?",
-                f"the author knows the limits of {name} and not only its features.", guide.LIMITS)
+                f"the author knows the limits of {name} and not only its features.", guide.limits(name))
 
 
 def _together(name, sources, pool, by_name, wrote):
@@ -84,7 +84,7 @@ def _together(name, sources, pool, by_name, wrote):
     source = function.excerpt
     return Flow(source.source, source.first, source.last, text[:TEXT_CHARS], (other.name,), function.name, False, None,
                 f"In {place} of {name}, {function.name} calls {other.name}. How do the two divide the work, and what goes from one to the other and back?",
-                "the author can explain how two parts work together, and not only one of them.", guide.together(function.name, other.name))
+                "the author can explain how two parts work together, and not only one of them.", guide.together(place, name, function.name, other.name))
 
 
 def _state(name, sources, pool, by_name, wrote):
@@ -107,7 +107,7 @@ def _state(name, sources, pool, by_name, wrote):
     text = "\n".join([own.text, *(f"--- used in {user.name} in {user.excerpt.source.path}\n{_header(user)}\n{_cut(user.excerpt.text, 12)}" for user in users[:5])])
     return Flow(own.source, own.first, own.last, text[:TEXT_CHARS], (), type_name, False, None,
                 f"{short_path(own.source.path)} of {name} defines {type_name}. What does it hold, who creates or changes it, and what would go wrong if two parts disagreed about it?",
-                f"the author knows which data {name} keeps and who is responsible for it.", guide.state(type_name))
+                f"the author knows which data {name} keeps and who is responsible for it.", guide.state(short_path(own.source.path), name, type_name))
 
 
 def _failure(name, sources, pool, by_name, wrote):
@@ -124,7 +124,7 @@ def _failure(name, sources, pool, by_name, wrote):
             parts.append(part)
     return Flow(source.source, source.first, source.last, "\n".join([source.text, *parts[:4]]), (), function.name, False, None,
                 f"What can go wrong in {function.name} ({short_path(source.source.path)} of {name}), and what does the program do in each of these cases?",
-                "the author has thought about failures and not only about the normal case.", guide.failure(function.name))
+                "the author has thought about failures and not only about the normal case.", guide.failure(short_path(source.source.path), name, function.name))
 
 
 def _tests(name, sources, pool, by_name, wrote):
@@ -166,7 +166,7 @@ def _tests(name, sources, pool, by_name, wrote):
     text = "--- what the project's tests do\n" + "\n".join(shown) + "\n--- the names of all tests\n" + ", ".join(names[:60])[:1100]
     return Flow(source, number, last, text[:TEXT_CHARS], (), "", True, None,
                 f"What do the tests of {name} check, which of them protects you most, and what do they leave out?",
-                f"the author can say what makes them trust {name}.", guide.TESTS)
+                f"the author can say what makes them trust {name}.", guide.tests(name))
 
 
 _KINDS = {"parts": _parts, "limits": _limits, "together": _together, "state": _state, "failure": _failure, "tests": _tests}

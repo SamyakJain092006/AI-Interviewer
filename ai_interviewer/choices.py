@@ -78,8 +78,8 @@ class Technique:
                f"Suppose I say that {project} does not need \"{self.name}\" from your résumé. What would you answer, and what would change without it?")[place % 3]
         return ask, f"In {short_path(self.excerpt.source.path)}, what does {self.function} do with {self.name}, step by step?"
 
-    def wants(self):
-        return guide.TECHNIQUE, guide.uses(self.function, self.name)
+    def spoken(self, project, place=0):
+        return guide.technique(self.name, project, place), guide.uses(f"In {short_path(self.excerpt.source.path)},", self.function, self.name)
 
 
 def _spelling(name, version=""):

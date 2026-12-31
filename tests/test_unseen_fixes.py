@@ -101,7 +101,7 @@ class OwnQuestionTests(unittest.TestCase):
 
     def test_script_without_functions_still_gets_an_understanding_question(self):
         session = self.start(project("tiny", {"main.py": "print('hello')\n"}))
-        self.assertEqual(session.suggest()["question"].partition(" What I am looking for: ")[0], "In main.py, what does the script do, and how does it do it?")
+        self.assertTrue(session.suggest()["question"].startswith("In main.py, explain the script as a whole, from its input to its result:"))
 
 
 class AdmissionTests(unittest.TestCase):

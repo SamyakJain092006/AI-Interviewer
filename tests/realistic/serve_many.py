@@ -62,6 +62,8 @@ def main():
             if method == "_turns":
                 result = [{"criterion": item.criterion, "relation": item.relation, "confirmed": item.confirmed,
                            "area": session.areas.get(item.criterion), "note": item.note} for item in session.turns]
+            elif method == "_short":   # the question in play as the judge reads it, under which the written answers are stored
+                result = session.pending[0]
             elif method == "_judge":
                 result = judge(session, **params)
             else:
