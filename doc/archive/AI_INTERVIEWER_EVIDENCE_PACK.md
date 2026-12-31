@@ -67,7 +67,7 @@ Known limits to state: provable right acceptance fell from 75% on practice to 53
 
 - SWE-QA: `lailaelkoussy/swe-qa`, Apache-2.0, revision 579a8e12…; held-out `runs/heldout/cases.jsonl` (final test), practice `runs/dev/cases.jsonl` (450).
 - Provable labels: blinded double AI labelling: `runs/heldout/provable.jsonl` (kappa 0.84), `runs/dev/provable.jsonl` (kappa 0.88, 38 provable).
-- CoSQA: MIT, ≥ 3 human annotators per pair, from github.com/Jun-jie-Huang/CoCLR `data/qa`; converted by `tests/cosqa/make_cases.py` → `runs/cosqa/test.jsonl` (604; 313 true, final test) and `runs/cosqa/practice.jsonl` (600, balanced, code-disjoint).
+- CoSQA: code MIT, data C-UDA, ≥ 3 human annotators per pair, from github.com/Jun-jie-Huang/CoCLR `data/qa`; converted by `tests/cosqa/make_cases.py` → `runs/cosqa/test.jsonl` (604; 313 true, final test) and `runs/cosqa/practice.jsonl` (600, balanced, code-disjoint).
 - Human spot-check still to do by Samyak: `runs/spot-check/spot-check.md` (30 cases), scorer `runs/spot-check/score.py`.
 
 ## 5. Things that failed or were dropped (for the "what failed" section)
